@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useRoute, useRouter } from 'vue-router'
+import CascadingFilter from '../components/CascadingFilter.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PhotoGallery from '../components/PhotoGallery.vue'
 import PhotoImportDialog from '../components/PhotoImportDialog.vue'
@@ -57,6 +58,7 @@ const draftFilmName = ref('')
 const draftFilmType = ref('')
 const draftCameraBrand = ref('')
 const draftCameraModel = ref('')
+const draftScanner = ref('')
 const draftShotYear = ref('')
 const draftShotMonth = ref('')
 
@@ -65,6 +67,7 @@ const activeFilmName = ref('')
 const activeFilmType = ref('')
 const activeCameraBrand = ref('')
 const activeCameraModel = ref('')
+const activeScanner = ref('')
 const activeShotYear = ref('')
 const activeShotMonth = ref('')
 
@@ -72,12 +75,14 @@ const formFilmId = ref<number | null>(null)
 const formCameraId = ref<number | null>(null)
 const formShotMonth = ref('')
 const formCity = ref('')
+const formScanner = ref('')
 const formNote = ref('')
 
 const editFilmId = ref<number | null>(null)
 const editCameraId = ref<number | null>(null)
 const editShotMonth = ref('')
 const editCity = ref('')
+const editScanner = ref('')
 const editNote = ref('')
 
 const lightboxImageSrc = ref<string>()
@@ -101,7 +106,9 @@ const cameraRollCounts = computed(() => {
   return counts
 })
 
-const sortedCameras = computed(() => cameras.value.filter(camera => camera.cameraType === 'film').sort((a, b) =>
+const filmCameras = computed(() => cameras.value.filter(camera => camera.cameraType === 'film'))
+
+const sortedCameras = computed(() => [...filmCameras.value].sort((a, b) =>
   (cameraRollCounts.value.get(b.id) ?? 0) - (cameraRollCounts.value.get(a.id) ?? 0)
   || a.brand.localeCompare(b.brand)
   || a.model.localeCompare(b.model)
@@ -267,6 +274,16 @@ const availableFilmNames = computed(() => {
   )).sort()
 })
 
+const filmFilterOptions = computed(() => availableFilmBrands.value.map(brand => ({
+  value: brand,
+  label: brand,
+  items: Array.from(new Set(
+    rolls.value
+      .filter(roll => roll.filmBrand === brand)
+      .map(roll => roll.filmName)
+  )).sort().map(name => ({ value: name, label: filmDisplayName(brand, name) })),
+})))
+
 const availableShotYears = computed(() => Array.from(new Set(
   rolls.value
     .map(roll => roll.shotMonth?.match(/^(\d{4})-(\d{2})$/)?.[1])
@@ -280,13 +297,38 @@ const availableShotMonths = computed(() => Array.from(new Set(
     .map(match => match![2])
 )).sort())
 
+const dateFilterOptions = computed(() => availableShotYears.value.map(year => ({
+  value: year,
+  label: `${year} 年`,
+  items: Array.from(new Set(
+    rolls.value
+      .map(roll => roll.shotMonth?.match(/^(\d{4})-(\d{2})$/))
+      .filter(match => match?.[1] === year)
+      .map(match => match![2])
+  )).sort().map(month => ({ value: month, label: `${Number(month)} 月` })),
+})))
+
 const availableCameraBrands = computed(() => {
-  return Array.from(new Set(cameras.value.map(camera => camera.brand))).sort()
+  return Array.from(new Set(filmCameras.value.map(camera => camera.brand))).sort()
 })
 
 const availableCameraModels = computed(() => {
-  return Array.from(new Set(cameras.value.map(camera => camera.model))).sort()
+  return Array.from(new Set(filmCameras.value.map(camera => camera.model))).sort()
 })
+
+const availableScanners = computed(() => Array.from(new Set(
+  rolls.value.map(roll => roll.scanner).filter((scanner): scanner is string => Boolean(scanner))
+)).sort())
+
+const filmTypeFilterOptions = computed(() => FILM_TYPES.map(type => ({
+  value: type,
+  label: compactFilmTypeLabel(type),
+  items: [],
+})))
+
+const cameraBrandFilterOptions = computed(() => availableCameraBrands.value.map(brand => ({ value: brand, label: brand, items: [] })))
+const cameraModelFilterOptions = computed(() => availableCameraModels.value.map(model => ({ value: model, label: model, items: [] })))
+const scannerFilterOptions = computed(() => availableScanners.value.map(scanner => ({ value: scanner, label: scanner, items: [] })))
 
 const filteredRolls = computed(() => {
   return [...rolls.value]
@@ -296,11 +338,12 @@ const filteredRolls = computed(() => {
       const matchFilmType = activeFilmType.value ? roll.filmType === activeFilmType.value : true
       const matchCameraBrand = activeCameraBrand.value ? roll.cameraBrand === activeCameraBrand.value : true
       const matchCameraModel = activeCameraModel.value ? roll.cameraModel === activeCameraModel.value : true
+      const matchScanner = activeScanner.value ? roll.scanner === activeScanner.value : true
       const matchShotYear = activeShotYear.value ? roll.shotMonth?.startsWith(`${activeShotYear.value}-`) : true
       const matchShotMonth = activeShotYear.value && activeShotMonth.value
         ? roll.shotMonth === `${activeShotYear.value}-${activeShotMonth.value}`
         : true
-      return matchFilmBrand && matchFilmName && matchFilmType && matchCameraBrand && matchCameraModel && matchShotYear && matchShotMonth
+      return matchFilmBrand && matchFilmName && matchFilmType && matchCameraBrand && matchCameraModel && matchScanner && matchShotYear && matchShotMonth
     })
     .sort((a, b) => {
       const aTime = a.shotMonth ? new Date(`${a.shotMonth}-01`).getTime() : 0
@@ -316,6 +359,7 @@ function applyFilters() {
   activeFilmType.value = draftFilmType.value
   activeCameraBrand.value = draftCameraBrand.value
   activeCameraModel.value = draftCameraModel.value
+  activeScanner.value = draftScanner.value
   activeShotYear.value = draftShotYear.value
   activeShotMonth.value = draftShotMonth.value
 }
@@ -326,6 +370,7 @@ function resetFilters() {
   draftFilmType.value = ''
   draftCameraBrand.value = ''
   draftCameraModel.value = ''
+  draftScanner.value = ''
   draftShotYear.value = ''
   draftShotMonth.value = ''
   activeFilmBrand.value = ''
@@ -333,6 +378,7 @@ function resetFilters() {
   activeFilmType.value = ''
   activeCameraBrand.value = ''
   activeCameraModel.value = ''
+  activeScanner.value = ''
   activeShotYear.value = ''
   activeShotMonth.value = ''
 }
@@ -342,6 +388,7 @@ function resetAddForm() {
   formCameraId.value = sortedCameras.value[0]?.id ?? null
   formShotMonth.value = ''
   formCity.value = ''
+  formScanner.value = ''
   formNote.value = ''
 }
 
@@ -350,6 +397,7 @@ function resetEditForm(roll: RollDetail) {
   editCameraId.value = roll.cameraId
   editShotMonth.value = roll.shotMonth || ''
   editCity.value = roll.city || ''
+  editScanner.value = roll.scanner || ''
   editNote.value = roll.note || ''
 }
 
@@ -450,6 +498,7 @@ async function handleAddRoll() {
       filmStockId: formFilmId.value,
       shotMonth: formShotMonth.value || null,
       city: formCity.value || null,
+      scanner: formScanner.value || null,
       note: formNote.value || null
     })
     resetAddForm()
@@ -484,6 +533,7 @@ async function handleUpdateRoll() {
       filmStockId: editFilmId.value,
       shotMonth: editShotMonth.value || null,
       city: editCity.value || null,
+      scanner: editScanner.value || null,
       note: editNote.value || null
     })
     isEditing.value = false
@@ -819,36 +869,27 @@ onUnmounted(() => {
       <PageHeader title="Rolls" subtitle="整理全部拍摄卷" />
 
       <div class="filter-panel">
-        <select v-model="draftFilmBrand">
-          <option value="">全部胶卷品牌</option>
-          <option v-for="brand in availableFilmBrands" :key="brand" :value="brand">{{ brand }}</option>
-        </select>
-        <select v-model="draftFilmName" :disabled="!draftFilmBrand">
-          <option value="">全部胶卷型号</option>
-          <option v-for="name in availableFilmNames" :key="name" :value="name">
-            {{ filmDisplayName(draftFilmBrand, name) }}
-          </option>
-        </select>
-        <select v-model="draftFilmType">
-          <option value="">全部类型</option>
-          <option v-for="type in FILM_TYPES" :key="type" :value="type">{{ compactFilmTypeLabel(type) }}</option>
-        </select>
-        <select v-model="draftCameraBrand">
-          <option value="">全部设备品牌</option>
-          <option v-for="brand in availableCameraBrands" :key="brand" :value="brand">{{ brand }}</option>
-        </select>
-        <select v-model="draftCameraModel">
-          <option value="">全部设备型号</option>
-          <option v-for="model in availableCameraModels" :key="model" :value="model">{{ model }}</option>
-        </select>
-        <select v-model="draftShotYear">
-          <option value="">全部年份</option>
-          <option v-for="year in availableShotYears" :key="year" :value="year">{{ year }} 年</option>
-        </select>
-        <select v-model="draftShotMonth" :disabled="!draftShotYear">
-          <option value="">全部月份</option>
-          <option v-for="month in availableShotMonths" :key="month" :value="month">{{ Number(month) }} 月</option>
-        </select>
+        <CascadingFilter
+          v-model:model-group="draftFilmBrand"
+          v-model:model-item="draftFilmName"
+          :options="filmFilterOptions"
+          label="胶卷型号筛选"
+          all-label="全部胶卷型号"
+          child-all-label="全部型号"
+        />
+        <CascadingFilter v-model:model-group="draftFilmType" :options="filmTypeFilterOptions" label="胶卷类型筛选" all-label="全部类型" single />
+        <CascadingFilter v-model:model-group="draftCameraBrand" :options="cameraBrandFilterOptions" label="设备品牌筛选" all-label="全部设备品牌" single />
+        <CascadingFilter v-model:model-group="draftCameraModel" :options="cameraModelFilterOptions" label="设备型号筛选" all-label="全部设备型号" single />
+        <CascadingFilter v-model:model-group="draftScanner" :options="scannerFilterOptions" label="扫描仪筛选" all-label="全部扫描仪" single />
+        <CascadingFilter
+          v-model:model-group="draftShotYear"
+          v-model:model-item="draftShotMonth"
+          :options="dateFilterOptions"
+          label="拍摄时间筛选"
+          all-label="全部拍摄时间"
+          child-all-label="全年"
+          align-end
+        />
         <button class="primary-btn" @click="applyFilters">确定</button>
         <button class="secondary-btn fixed-action" @click="resetFilters">重置筛选</button>
       </div>
@@ -912,6 +953,10 @@ onUnmounted(() => {
           <span>地点</span>
           <input v-model="formCity" placeholder="杭州 / 北京" />
         </label>
+        <label>
+          <span>扫描仪</span>
+          <input v-model="formScanner" placeholder="Epson V850 / Noritsu HS-1800" />
+        </label>
         <label class="full-width">
           <span>备注</span>
           <textarea v-model="formNote"></textarea>
@@ -940,6 +985,7 @@ onUnmounted(() => {
             <span>胶卷</span><strong>{{ filmDisplayName(selectedRoll.filmBrand, selectedRoll.filmName) }}</strong>
             <span>日期</span><strong>{{ selectedRoll.shotMonth || '未记录' }}</strong>
             <span>地点</span><strong>{{ selectedRoll.city || '未记录' }}</strong>
+            <span>扫描仪</span><strong>{{ selectedRoll.scanner || '未记录' }}</strong>
             <span>备注</span><strong>{{ selectedRoll.note || '暂无备注' }}</strong>
           </div>
         </div>
@@ -964,6 +1010,10 @@ onUnmounted(() => {
           <label>
             <span>地点</span>
             <input v-model="editCity" />
+          </label>
+          <label>
+            <span>扫描仪</span>
+            <input v-model="editScanner" />
           </label>
           <label class="full-width">
             <span>备注</span>
@@ -1068,7 +1118,7 @@ h2 {
 
 .filter-panel {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr)) auto auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) auto auto;
   gap: 10px;
   align-items: center;
   font-size: 12px;

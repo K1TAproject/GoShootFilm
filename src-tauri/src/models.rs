@@ -36,6 +36,7 @@ pub struct RollSummaryResponse {
     pub index: i32,
     pub shot_month: Option<String>,
     pub city: Option<String>,
+    pub scanner: Option<String>,
     pub note: Option<String>,
     pub camera_brand: String,
     pub camera_model: String,

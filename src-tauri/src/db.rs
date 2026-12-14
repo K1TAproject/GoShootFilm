@@ -38,6 +38,7 @@ const MIGRATION_SOURCES: &[(i64, &[u8])] = &[
         9,
         include_bytes!("../migrations/0009_mobile_edit_originals.sql"),
     ),
+    (10, include_bytes!("../migrations/0010_roll_scanner.sql")),
 ];
 
 #[derive(Debug)]
@@ -417,6 +418,7 @@ mod tests {
             include_bytes!("../migrations/0007_mobile_sync.sql").as_slice(),
             include_bytes!("../migrations/0008_mobile_sync_parent_updates.sql").as_slice(),
             include_bytes!("../migrations/0009_mobile_edit_originals.sql").as_slice(),
+            include_bytes!("../migrations/0010_roll_scanner.sql").as_slice(),
         ] {
             assert!(!migration.windows(2).any(|bytes| bytes == b"\r\n"));
         }
@@ -445,6 +447,84 @@ mod tests {
                 .await
                 .expect("read camera type");
         assert_eq!(row, ("film".into(), None));
+    }
+
+    #[tokio::test]
+    async fn roll_scanner_migration_preserves_existing_rolls() {
+        let pool = memory_pool().await;
+        sqlx::raw_sql(include_str!("../migrations/0001_initial.sql"))
+            .execute(&pool)
+            .await
+            .expect("apply initial migration");
+        sqlx::query("INSERT INTO cameras (brand, model) VALUES ('Nikon', 'F2')")
+            .execute(&pool)
+            .await
+            .expect("insert camera");
+        sqlx::query(
+            "INSERT INTO film_stocks (brand, name, iso, type) VALUES ('Kodak', 'E100', 100, 'Slide')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert film");
+        sqlx::query("INSERT INTO rolls (camera_id, film_stock_id, roll_index) VALUES (1, 1, 1)")
+            .execute(&pool)
+            .await
+            .expect("insert existing roll");
+        sqlx::raw_sql(
+            "CREATE TABLE sync_entities (
+                entity_type TEXT NOT NULL,
+                local_id INTEGER NOT NULL,
+                sync_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted INTEGER NOT NULL
+             );
+             CREATE TABLE sync_changes (
+                entity_type TEXT NOT NULL,
+                sync_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                deleted INTEGER NOT NULL,
+                changed_at TEXT NOT NULL
+             );",
+        )
+        .execute(&pool)
+        .await
+        .expect("create sync tables");
+
+        sqlx::raw_sql(include_str!("../migrations/0010_roll_scanner.sql"))
+            .execute(&pool)
+            .await
+            .expect("apply scanner migration");
+        sqlx::query(
+            "INSERT INTO sync_entities
+             (entity_type, local_id, sync_id, revision, updated_at, deleted)
+             VALUES ('roll', 1, 'roll-1', 1, '2026-01-01T00:00:00Z', 0)",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert roll sync entity");
+
+        let scanner: Option<String> = sqlx::query_scalar("SELECT scanner FROM rolls WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .expect("read migrated roll");
+        assert_eq!(scanner, None);
+        sqlx::query("UPDATE rolls SET scanner = 'Epson V850' WHERE id = 1")
+            .execute(&pool)
+            .await
+            .expect("update scanner");
+        let scanner: Option<String> = sqlx::query_scalar("SELECT scanner FROM rolls WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .expect("read scanner");
+        assert_eq!(scanner.as_deref(), Some("Epson V850"));
+        let revision: i64 = sqlx::query_scalar(
+            "SELECT revision FROM sync_entities WHERE entity_type = 'roll' AND local_id = 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read roll revision");
+        assert_eq!(revision, 2);
     }
 
     #[tokio::test]

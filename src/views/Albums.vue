@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useRoute, useRouter } from 'vue-router'
+import CascadingFilter from '../components/CascadingFilter.vue'
 import DigitalAlbumCover from '../components/DigitalAlbumCover.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PhotoGallery from '../components/PhotoGallery.vue'
@@ -51,10 +52,10 @@ const importVersion = ref<'raw' | 'edit'>('edit')
 const importItems = ref<DigitalImportAnalysisItem[]>([])
 const importError = ref('')
 const listScroll = ref(0)
-const draftCameraFilter = ref<number | null>(null)
+const draftCameraFilter = ref('')
 const draftYearFilter = ref('')
 const draftMonthFilter = ref('')
-const activeCameraFilter = ref<number | null>(null)
+const activeCameraFilter = ref('')
 const activeYearFilter = ref('')
 const activeMonthFilter = ref('')
 
@@ -95,8 +96,23 @@ const availableMonths = computed(() => Array.from(new Set(
     .filter(match => match?.[1] === draftYearFilter.value)
     .map(match => match![2])
 )).sort())
+const cameraFilterOptions = computed(() => filterCameras.value.map(camera => ({
+  value: String(camera.id),
+  label: `${camera.brand} ${camera.model}`,
+  items: [],
+})))
+const dateFilterOptions = computed(() => availableYears.value.map(year => ({
+  value: year,
+  label: `${year} 年`,
+  items: Array.from(new Set(
+    albums.value
+      .map(album => album.shotDate?.match(/^(\d{4})-(\d{2})$/))
+      .filter(match => match?.[1] === year)
+      .map(match => match![2])
+  )).sort().map(month => ({ value: month, label: `${Number(month)} 月` })),
+})))
 const filteredAlbums = computed(() => albums.value.filter(album => {
-  const matchesCamera = activeCameraFilter.value ? album.cameraId === activeCameraFilter.value : true
+  const matchesCamera = activeCameraFilter.value ? String(album.cameraId) === activeCameraFilter.value : true
   const matchesYear = activeYearFilter.value ? album.shotDate?.startsWith(`${activeYearFilter.value}-`) : true
   const matchesMonth = activeYearFilter.value && activeMonthFilter.value
     ? album.shotDate === `${activeYearFilter.value}-${activeMonthFilter.value}`
@@ -111,10 +127,10 @@ function applyFilters() {
 }
 
 function resetFilters() {
-  draftCameraFilter.value = null
+  draftCameraFilter.value = ''
   draftYearFilter.value = ''
   draftMonthFilter.value = ''
-  activeCameraFilter.value = null
+  activeCameraFilter.value = ''
   activeYearFilter.value = ''
   activeMonthFilter.value = ''
 }
@@ -430,18 +446,16 @@ onUnmounted(() => window.removeEventListener('keydown', handleKey))
     <div v-if="view === 'grid'" class="stack">
       <PageHeader title="Albums" subtitle="整理数码原图与调色照片" />
       <div class="filter-panel">
-        <select v-model.number="draftCameraFilter">
-          <option :value="null">全部数码相机</option>
-          <option v-for="camera in filterCameras" :key="camera.id" :value="camera.id">{{ camera.brand }} {{ camera.model }}</option>
-        </select>
-        <select v-model="draftYearFilter">
-          <option value="">全部年份</option>
-          <option v-for="year in availableYears" :key="year" :value="year">{{ year }} 年</option>
-        </select>
-        <select v-model="draftMonthFilter" :disabled="!draftYearFilter">
-          <option value="">全部月份</option>
-          <option v-for="month in availableMonths" :key="month" :value="month">{{ Number(month) }} 月</option>
-        </select>
+        <CascadingFilter v-model:model-group="draftCameraFilter" :options="cameraFilterOptions" label="数码相机筛选" all-label="全部数码相机" single />
+        <CascadingFilter
+          v-model:model-group="draftYearFilter"
+          v-model:model-item="draftMonthFilter"
+          :options="dateFilterOptions"
+          label="拍摄时间筛选"
+          all-label="全部拍摄时间"
+          child-all-label="全年"
+          align-end
+        />
         <button class="primary-btn" type="button" @click="applyFilters">确定</button>
         <button class="secondary-btn" type="button" @click="resetFilters">重置筛选</button>
       </div>
@@ -535,8 +549,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKey))
 
 <style scoped>
 .stack { gap: 18px; }
-.filter-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; gap: 10px; align-items: center; border: 1px solid #29313d; border-radius: 10px; background: #141920; padding: 16px; font-size: 12px; }
-.filter-panel select:disabled { border-color: #252c37; background: #11151c; color: #626d7b; cursor: not-allowed; }
+.filter-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; gap: 10px; align-items: center; border: 1px solid #29313d; border-radius: 10px; background: #141920; padding: 16px; font-size: 12px; }
 .album-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .album-card, .add-card { min-width: 0; overflow: hidden; border: 1px solid #29313d; border-radius: 10px; background: #151922; color: inherit; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
 .album-card { width: 100%; height: 166px; display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; align-items: stretch; padding: 0 20px 0 0; }

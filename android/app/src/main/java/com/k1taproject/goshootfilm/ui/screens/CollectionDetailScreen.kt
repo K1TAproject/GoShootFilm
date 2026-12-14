@@ -130,6 +130,7 @@ fun CollectionDetailScreen(
                 )
                 if (kind == "roll") {
                     InfoLine("胶卷类型", data?.text("filmType").orEmpty().ifBlank { "未记录" })
+                    InfoLine("扫描仪", data?.text("scanner").orEmpty().ifBlank { "未记录" })
                 } else {
                     InfoLine("调色图", "${data?.int("editCount") ?: 0} 张")
                 }

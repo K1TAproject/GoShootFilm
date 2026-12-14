@@ -27,6 +27,7 @@ export interface RollSummary {
   index: number
   shotMonth?: string
   city?: string
+  scanner?: string
   note?: string
   cameraBrand: string
   cameraModel: string

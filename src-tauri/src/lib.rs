@@ -123,6 +123,7 @@ type RollListRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
     String,
     String,
     String,
@@ -136,6 +137,7 @@ type RollDetailRow = (
     i64,
     i64,
     i32,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -377,7 +379,7 @@ async fn get_rolls(state: tauri::State<'_, AppState>) -> Result<Vec<RollSummaryR
     let rows: Vec<RollListRow> = sqlx::query_as(
         r#"
         SELECT
-            r.id, r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.note,
+            r.id, r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.scanner, r.note,
             c.brand, c.model, f.brand, f.name, f.type,
             (
                 SELECT COALESCE(p.edit_scan_path, p.lab_scan_path)
@@ -409,6 +411,7 @@ async fn get_rolls(state: tauri::State<'_, AppState>) -> Result<Vec<RollSummaryR
                 index,
                 shot_month,
                 city,
+                scanner,
                 note,
                 camera_brand,
                 camera_model,
@@ -426,6 +429,7 @@ async fn get_rolls(state: tauri::State<'_, AppState>) -> Result<Vec<RollSummaryR
                     index,
                     shot_month,
                     city,
+                    scanner,
                     note,
                     camera_info: format!("{} {}", camera_brand, camera_model),
                     film_info,
@@ -451,7 +455,7 @@ async fn get_roll_detail(
     ensure_positive_id(id, "拍摄卷编号")?;
     let roll: Option<RollDetailRow> = sqlx::query_as(
         r#"
-        SELECT r.id, r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.note,
+        SELECT r.id, r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.scanner, r.note,
                c.brand, c.model, f.brand, f.name, f.type
         FROM rolls r
         JOIN cameras c ON c.id = r.camera_id
@@ -470,6 +474,7 @@ async fn get_roll_detail(
         index,
         shot_month,
         city,
+        scanner,
         note,
         camera_brand,
         camera_model,
@@ -518,6 +523,7 @@ async fn get_roll_detail(
             index,
             shot_month,
             city,
+            scanner,
             note,
             camera_info: format!("{} {}", camera_brand, camera_model),
             film_info,
@@ -609,6 +615,7 @@ async fn add_roll(
     film_stock_id: i64,
     shot_month: Option<String>,
     city: Option<String>,
+    scanner: Option<String>,
     note: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<i64, String> {
@@ -616,6 +623,7 @@ async fn add_roll(
     ensure_positive_id(film_stock_id, "胶片编号")?;
     let shot_month = validate_shot_month(shot_month)?;
     let city = clean_optional(city, "地点", 120)?;
+    let scanner = clean_optional(scanner, "扫描仪", 120)?;
     let note = clean_optional(note, "备注", 2000)?;
     let camera_exists: Option<i64> =
         sqlx::query_scalar("SELECT id FROM cameras WHERE id = ? AND camera_type = 'film'")
@@ -649,13 +657,14 @@ async fn add_roll(
         .map_err(|e| format!("计算全局拍摄卷序号失败: {e}"))?;
 
     let result = sqlx::query(
-        "INSERT INTO rolls (camera_id, film_stock_id, roll_index, shot_month, city, note) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO rolls (camera_id, film_stock_id, roll_index, shot_month, city, scanner, note) VALUES (?, ?, ?, ?, ?, ?, ?)"
     )
         .bind(camera_id)
         .bind(film_stock_id)
         .bind(next_roll_index)
         .bind(shot_month)
         .bind(city)
+        .bind(scanner)
         .bind(note)
         .execute(&mut *transaction)
         .await
@@ -785,12 +794,14 @@ async fn delete_film_stock(id: i64, state: tauri::State<'_, AppState>) -> Result
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn update_roll(
     id: i64,
     camera_id: i64,
     film_stock_id: i64,
     shot_month: Option<String>,
     city: Option<String>,
+    scanner: Option<String>,
     note: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
@@ -799,6 +810,7 @@ async fn update_roll(
     ensure_positive_id(film_stock_id, "胶片编号")?;
     let shot_month = validate_shot_month(shot_month)?;
     let city = clean_optional(city, "地点", 120)?;
+    let scanner = clean_optional(scanner, "扫描仪", 120)?;
     let note = clean_optional(note, "备注", 2000)?;
     let roll_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM rolls WHERE id = ?")
         .bind(id)
@@ -830,12 +842,13 @@ async fn update_roll(
     }
 
     let result = sqlx::query(
-        "UPDATE rolls SET camera_id = ?, film_stock_id = ?, shot_month = ?, city = ?, note = ? WHERE id = ?",
+        "UPDATE rolls SET camera_id = ?, film_stock_id = ?, shot_month = ?, city = ?, scanner = ?, note = ? WHERE id = ?",
     )
     .bind(camera_id)
     .bind(film_stock_id)
     .bind(shot_month)
     .bind(city)
+    .bind(scanner)
     .bind(note)
     .bind(id)
     .execute(&state.db)

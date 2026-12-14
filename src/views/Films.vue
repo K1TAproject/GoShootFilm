@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useRoute, useRouter } from 'vue-router'
+import CascadingFilter from '../components/CascadingFilter.vue'
 import PageHeader from '../components/PageHeader.vue'
 import type { Film, RollSummary } from '../types'
 import { errorMessage as formatError } from '../utils/errors'
@@ -77,6 +78,13 @@ const availableBrands = computed(() => {
 const availableTypes = computed(() => {
   return Array.from(new Set([...filmTypes, ...films.value.map(film => film.type)]))
 })
+
+const brandFilterOptions = computed(() => availableBrands.value.map(brand => ({ value: brand, label: brand, items: [] })))
+const typeFilterOptions = computed(() => availableTypes.value.map(type => ({ value: type, label: compactFilmTypeLabel(type), items: [] })))
+const shotStatusFilterOptions = [
+  { value: 'shot', label: '已拍摄', items: [] },
+  { value: 'unshot', label: '未拍摄', items: [] },
+]
 
 // “已拍摄”只由关联 Roll 决定；Set 同时避免每张卡片重复扫描全部 Rolls。
 const shotFilmIds = computed(() => new Set(rolls.value.map(roll => roll.filmId)))
@@ -251,19 +259,9 @@ onMounted(async () => {
 
       <div class="filter-panel film-filter-panel">
         <div class="filter-fields">
-          <select v-model="draftBrand">
-            <option value="">全部品牌</option>
-            <option v-for="brand in availableBrands" :key="brand" :value="brand">{{ brand }}</option>
-          </select>
-          <select v-model="draftType">
-            <option value="">全部类型</option>
-            <option v-for="type in availableTypes" :key="type" :value="type">{{ compactFilmTypeLabel(type) }}</option>
-          </select>
-          <select v-model="draftShotStatus">
-            <option value="">全部拍摄状态</option>
-            <option value="shot">已拍摄</option>
-            <option value="unshot">未拍摄</option>
-          </select>
+          <CascadingFilter v-model:model-group="draftBrand" :options="brandFilterOptions" label="胶卷品牌筛选" all-label="全部品牌" single />
+          <CascadingFilter v-model:model-group="draftType" :options="typeFilterOptions" label="胶卷类型筛选" all-label="全部类型" single />
+          <CascadingFilter v-model:model-group="draftShotStatus" :options="shotStatusFilterOptions" label="拍摄状态筛选" all-label="全部拍摄状态" single />
         </div>
         <div class="filter-actions">
           <button class="primary-btn" @click="applyFilters">确定</button>
@@ -420,9 +418,10 @@ h2 {
   flex: 1;
 }
 
-.filter-fields select {
+.filter-fields > * {
   min-width: 0;
   max-width: 190px;
+  flex: 1;
 }
 
 .filter-actions {

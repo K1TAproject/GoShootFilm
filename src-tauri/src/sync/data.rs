@@ -318,7 +318,7 @@ async fn payload(
         "roll" => {
             let row = sqlx::query(
                 r#"
-                SELECT r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.note,
+                SELECT r.camera_id, r.film_stock_id, r.roll_index, r.shot_month, r.city, r.scanner, r.note,
                        c.brand AS camera_brand, c.model AS camera_model,
                        f.brand AS film_brand, f.name AS film_name, f.type AS film_type,
                        (
@@ -376,6 +376,7 @@ async fn payload(
                 "index": row.get::<i32, _>("roll_index"),
                 "shotMonth": row.get::<Option<String>, _>("shot_month"),
                 "city": row.get::<Option<String>, _>("city"),
+                "scanner": row.get::<Option<String>, _>("scanner"),
                 "note": row.get::<Option<String>, _>("note"),
                 "coverPhotoSyncId": cover_photo_sync_id,
                 "coverVersion": row.get::<Option<String>, _>("cover_version"),
@@ -619,7 +620,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO rolls (camera_id, film_stock_id, roll_index, shot_month, city) VALUES (1, 1, 1, '2026-10', '杭州')")
+        sqlx::query("INSERT INTO rolls (camera_id, film_stock_id, roll_index, shot_month, city, scanner) VALUES (1, 1, 1, '2026-10', '杭州', 'Epson V850')")
             .execute(&pool)
             .await
             .unwrap();
@@ -627,6 +628,11 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let roll = payload(&pool, "roll", 1)
+            .await
+            .unwrap()
+            .expect("roll payload");
+        assert_eq!(roll["scanner"].as_str(), Some("Epson V850"));
 
         let photo_sync_id: String = sqlx::query_scalar(
             "SELECT sync_id FROM sync_entities WHERE entity_type = 'film_photo' AND local_id = 1",
