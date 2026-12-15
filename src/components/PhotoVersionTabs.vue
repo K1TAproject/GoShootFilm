@@ -38,32 +38,7 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.version-tabs {
-  display: inline-flex;
-  gap: 4px;
-  border: 1px solid #303846;
-  border-radius: 9px;
-  background: #0f131b;
-  padding: 4px;
-}
-
-button {
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #8f9bad;
-  padding: 8px 12px;
-  cursor: pointer;
-}
-
-button.active {
-  background: #283140;
-  color: #f8fafc;
-}
-
-span {
-  margin-left: 4px;
-  color: #b9c4d1;
-  font-size: 12px;
-}
+.version-tabs { display: flex; gap: 12px; }
+button { min-height: 44px; }
+span { margin-left: 6px; font-variant-numeric: tabular-nums; }
 </style>

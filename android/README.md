@@ -21,7 +21,10 @@ GSFMobile is the native Android read-only client for GoShootFilm.
 - Gradle 8.13, or the wrapper
 - For this machine, `.local/java-home.txt` and `.local/android-home.txt` point at the local installations. Both files are ignored.
 
-## Build a debug APK
+## Build an isolated debug APK
+
+Run these commands in the `android` directory. The `-PstudioPreview` flag adds the `.preview` application ID suffix to debug builds only. Check the package ID before installing. The preview uses separate Room storage and pairing credentials. Pair it with the desktop preview only. Keep the installed release and its files intact. The debug label alone does not guarantee a separate application ID.
+
 
 ```powershell
 $env:JAVA_HOME = (Get-Content .local\java-home.txt -Raw).Trim()
@@ -29,7 +32,7 @@ $env:ANDROID_HOME = (Get-Content .local\android-home.txt -Raw).Trim()
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $env:GRADLE_USER_HOME = (Resolve-Path .).Path + "\.gradle-home"
 
-D:\SPSir\.tools\gradle-8.13\bin\gradle.bat :app:assembleDebug `
+D:\SPSir\.tools\gradle-8.13\bin\gradle.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug "-PstudioPreview" `
   "-Pkotlin.compiler.execution.strategy=in-process" --console=plain
 ```
 

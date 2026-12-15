@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref, shallowRef } from 'vue'
-import { getVersion } from '@tauri-apps/api/app'
+import { getIdentifier, getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { useRoute, useRouter } from 'vue-router'
-import appIcon from './assets/app-icon.png'
+import Glyph from './components/Glyph.vue'
 import AppTitleBar from './components/AppTitleBar.vue'
 import MobileSyncSettings from './components/MobileSyncSettings.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
@@ -16,6 +16,7 @@ import { errorMessage } from './utils/errors'
 const router = useRouter()
 const route = useRoute()
 const libraryStatus = ref<LibraryStatus>()
+const preview = ref(false)
 const settingsDialogOpen = ref(false)
 const libraryBusy = ref(false)
 const libraryError = ref('')
@@ -68,7 +69,9 @@ async function loadAppVersion() {
   }
 }
 
-function openSettings() {
+const syncOnly = ref(false)
+function openSettings(sync = false) {
+  syncOnly.value = sync
   settingsDialogOpen.value = true
   void loadAppVersion()
 }
@@ -170,38 +173,35 @@ async function deferUpdate() {
   updateProgress.value = undefined
 }
 
-onMounted(() => {
+onMounted(async () => {
   void refreshLibraryStatus()
-  window.setTimeout(() => void checkForUpdates(false), 1200)
+  preview.value = (await getIdentifier()).endsWith('.preview')
+  if (!preview.value) window.setTimeout(() => void checkForUpdates(false), 1200)
 })
 </script>
 
 <template>
   <div class="app-shell">
-    <AppTitleBar />
-    <div class="app-layout">
-      <aside class="sidebar">
-        <RouterLink class="brand-block" to="/">
-          <img class="app-mark" :src="appIcon" alt="">
-          <div>
-            <div class="app-title">GoShootFilm</div>
-            <div class="app-caption">Photo archive</div>
-          </div>
-        </RouterLink>
-        <nav class="nav-tabs">
-          <RouterLink to="/" active-class="" exact-active-class="router-link-exact-active">Home</RouterLink>
-          <RouterLink to="/cameras">Equipment</RouterLink>
-          <RouterLink to="/films">Films</RouterLink>
-          <RouterLink to="/rolls">Rolls</RouterLink>
-          <RouterLink to="/albums">Albums</RouterLink>
+    <AppTitleBar :preview="preview">
+      <nav aria-label="主导航">
+        <RouterLink to="/rolls"><Glyph name="film"/>拍摄卷</RouterLink>
+        <RouterLink to="/albums"><Glyph name="albums"/>数码相册</RouterLink>
+        <RouterLink to="/films"><Glyph name="stock"/>胶卷型号</RouterLink>
+        <RouterLink to="/cameras"><Glyph name="camera"/>器材</RouterLink>
+      </nav>
+      <template #tools>
+        <nav aria-label="工具">
+          <RouterLink to="/overview" title="概览" aria-label="概览"><Glyph name="chart"/><span>概览</span></RouterLink>
+          <button title="手机同步" aria-label="手机同步" @click="openSettings(true)"><Glyph name="phone"/></button>
+          <button title="设置" aria-label="设置" @click="openSettings()"><Glyph name="settings"/></button>
         </nav>
-        <button class="settings-link" type="button" @click="openSettings">⚙ 设置</button>
-      </aside>
-
+      </template>
+    </AppTitleBar>
+    <div class="app-layout">
       <main class="main-content">
         <div v-if="libraryStatus && (!libraryStatus.available || libraryStatus.needsMigration)" class="library-banner" role="alert">
           <span>{{ libraryStatus.error || (libraryStatus.needsMigration ? '检测到 AppData 中的旧图库，请选择新图库位置完成安全迁移。' : '尚未设置图库位置；照片导入暂不可用。') }}</span>
-          <button type="button" @click="openSettings">处理</button>
+          <button type="button" @click="openSettings()">处理</button>
         </div>
         <RouterView v-slot="{ Component }">
           <component :is="Component" @jump-to-roll="openRollFromRelation" @jump-to-album="openAlbumFromRelation" />
@@ -211,12 +211,13 @@ onMounted(() => {
       <div v-if="settingsDialogOpen" class="settings-overlay" @click.self="settingsDialogOpen = false">
         <section class="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
           <div class="settings-heading">
-            <h2>设置</h2>
+            <h2>{{ syncOnly ? '手机同步' : '设置' }}</h2>
             <button class="settings-close" type="button" aria-label="关闭设置" title="关闭" @click="settingsDialogOpen = false">×</button>
           </div>
-          <section class="settings-section">
+          <section v-if="!syncOnly" class="settings-section">
             <h3>图库</h3>
-            <p>正式图库与可再生预览存放</p>
+            <p v-if="preview">体验版使用独立数据库。请为它选择空目录，避免与正式版共用图库。</p>
+            <p v-else>正式图库与可再生预览存放</p>
             <div class="library-path">{{ libraryStatus?.libraryPath || '尚未选择' }}</div>
             <div v-if="libraryError" class="feedback-error" role="alert">{{ libraryError }}</div>
             <div v-if="libraryInfo" class="feedback-info" role="status">{{ libraryInfo }}</div>
@@ -227,7 +228,7 @@ onMounted(() => {
             </div>
           </section>
           <MobileSyncSettings />
-          <section class="settings-section">
+          <section v-if="!syncOnly && !preview" class="settings-section">
             <h3>软件更新</h3>
             <p>检查并安装 GoShootFilm 的最新版本</p>
             <div v-if="updateNotice" class="feedback-info" role="status">{{ updateNotice }}</div>
@@ -237,7 +238,7 @@ onMounted(() => {
               </button>
             </div>
           </section>
-          <section class="settings-section">
+          <section v-if="!syncOnly" class="settings-section">
             <h3>关于</h3>
             <div class="about-app">
               <strong>GoShootFilm</strong>
@@ -269,45 +270,38 @@ onMounted(() => {
   height: 100vh;
   min-width: 0;
   display: grid;
-  grid-template-rows: 40px minmax(0, 1fr);
+  grid-template-rows: clamp(50px, 5vw, 62px) minmax(0, 1fr);
   overflow: hidden;
 }
 
-.app-layout {
-  width: 100%;
+.app-layout, .main-content { min-height: 0; height: 100%; }
+.main-content { display: flex; flex-direction: column; overflow: auto; }
+.main-content > :deep(.page), .main-content > :deep(.home-page) { padding: 24px; }
+nav, nav > * { display: flex; align-items: center; }
+nav { gap: clamp(4px, 1.5vw, 24px); }
+nav + div + nav { font-size: 14px; gap: 2px; margin-right: 10px; }
+nav > * {
+  padding: 0 8px;
   height: 100%;
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  background: #0f1115;
-  color: #e5e7eb;
-  overflow-x: hidden;
-}
-
-.sidebar {
-  min-width: 0;
-  height: 100%;
-  border-right: 1px solid #242833;
-  background: #10141a;
-  padding: 22px 16px;
-  display: flex;
-  flex-direction: column;
-}
-
-.settings-link {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
   gap: 8px;
+  text-decoration: none;
+  color: var(--app-text);
+  background: transparent;
+  border: 0;
+  white-space: nowrap;
 }
-
+nav > :hover { background: var(--app-surface-hover); }
+nav .router-link-active { color: var(--accent); box-shadow: inset 0 -3px; font-weight: 600; }
+@media(max-width: 840px) {
+  nav { font-size: 14px; gap: 4px; }
+  nav span, nav:first-of-type svg { display: none; }
+}
 .library-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+
   padding: 10px 12px;
   border: 1px solid #67552c;
   border-radius: 7px;
@@ -333,7 +327,7 @@ onMounted(() => {
   padding: 20px;
   border: 1px solid #303846;
   border-radius: 10px;
-  background: #151922;
+  background: var(--app-surface);
 }
 
 .settings-heading,
@@ -405,96 +399,5 @@ onMounted(() => {
 .about-app strong {
   color: #f3f6fb;
   font-size: 14px;
-}
-
-.brand-block {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 4px 20px;
-  border-bottom: 1px solid #242833;
-  text-decoration: none;
-}
-
-.app-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-}
-
-.app-title {
-  color: #f9fafb;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.app-caption {
-  margin-top: 2px;
-  color: #6f7b8c;
-  font-size: 11px;
-}
-
-.nav-tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.nav-tabs a,
-.settings-link {
-  width: 100%;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: #9ca3af;
-  cursor: pointer;
-  padding: 10px 12px;
-  text-align: left;
-  text-decoration: none;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-
-.nav-tabs a:hover,
-.nav-tabs a.router-link-exact-active,
-.settings-link:hover {
-  background: #1a1f2a;
-  border-color: #2f3746;
-  color: #f9fafb;
-}
-
-.main-content {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  padding: clamp(20px, 4vw, 44px);
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-@media (max-width: 720px) {
-  .app-layout {
-    height: 100%;
-    grid-template-columns: 1fr;
-    overflow-y: auto;
-  }
-
-  .sidebar {
-    height: auto;
-    min-height: auto;
-    border-right: 0;
-    border-bottom: 1px solid #242833;
-  }
-
-  .nav-tabs {
-    flex-direction: row;
-  }
-
-  .main-content {
-    height: auto;
-    overflow-y: visible;
-    padding: 18px;
-  }
 }
 </style>

@@ -1,7 +1,6 @@
 package com.k1taproject.goshootfilm.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,8 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ScaleFactor
+import androidx.compose.ui.geometry.Size
+import com.k1taproject.goshootfilm.data.int
+import org.json.JSONObject
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,10 +48,8 @@ import com.k1taproject.goshootfilm.data.filmTypeLabel
 import com.k1taproject.goshootfilm.data.obj
 import com.k1taproject.goshootfilm.data.optionalText
 import com.k1taproject.goshootfilm.data.text
-import com.k1taproject.goshootfilm.ui.GsfBorder
-import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurface
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.ScreenHeader
@@ -85,7 +85,15 @@ fun FilmsScreen(
         val synced = filmByKey["${entry.brand}|${entry.name}".lowercase()] ?: return false
         return synced.syncId in shotFilmIds
     }
-    val entries = vm.filmCatalog.entries
+    val catalog = remember(syncedFilms) {
+        val builtIn = vm.filmCatalog.entries
+        val known = builtIn.map { "${it.brand}|${it.name}".lowercase() }.toSet()
+        builtIn + filmByKey.filterKeys { it !in known }.values.map { record ->
+            val data = record.obj()
+            FilmEntry(data.text("brand"), data.text("name"), data.int("iso") ?: 0, data.text("type"), "")
+        }
+    }
+    val entries = catalog
         .filter { entry ->
             entry.matches(query) && when (filter) {
                 FilmFilter.All -> true
@@ -99,7 +107,7 @@ fun FilmsScreen(
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
-        ScreenHeader("Films", "胶卷目录与拍摄状态")
+        ScreenHeader("胶卷型号")
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
@@ -107,7 +115,7 @@ fun FilmsScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             placeholder = { Text("搜索品牌、型号或种类") },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(5.dp),
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,7 +140,7 @@ fun FilmsScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(146.dp),
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -165,21 +173,13 @@ fun FilmsScreen(
             title = { Text(entry.displayName) },
             text = {
                 Column {
-                    AsyncImage(
-                        model = "file:///android_asset/${entry.fullAsset}",
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2.05f)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
+                    StockImage(entry, Modifier.fillMaxWidth().aspectRatio(1.8f))
                     Spacer(Modifier.height(10.dp))
                     Text("ISO ${entry.iso} · ${filmTypeLabel(entry.type)}", color = GsfMuted)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (isShot) "已拍摄" else "未拍摄",
-                        color = if (isShot) GsfCyan else GsfMuted,
+                        color = if (isShot) GsfAmber else GsfMuted,
                         fontWeight = FontWeight.SemiBold,
                     )
                     data?.optionalText("note")?.let {
@@ -198,8 +198,8 @@ private fun FilmFilterPill(text: String, selected: Boolean, onClick: () -> Unit)
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) GsfPurple.copy(alpha = 0.18f) else GsfSurface,
-        contentColor = if (selected) GsfPurple else GsfMuted,
+        color = if (selected) GsfAmber.copy(alpha = 0.18f) else GsfSurface,
+        contentColor = if (selected) GsfAmber else GsfMuted,
     ) {
         Text(
             text = text,
@@ -210,79 +210,43 @@ private fun FilmFilterPill(text: String, selected: Boolean, onClick: () -> Unit)
     }
 }
 
+private var bounds: JSONObject? = null
+
 @Composable
-private fun FilmCard(entry: FilmEntry, isShot: Boolean, onClick: () -> Unit) {
-    Surface(
-        color = GsfSurface,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, GsfBorder, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2.05f)
-                    .background(GsfBorder),
-            ) {
-                AsyncImage(
-                    model = "file:///android_asset/${entry.thumbAsset}",
-                    contentDescription = entry.displayName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
-                            ),
-                        ),
-                )
-                if (isShot) {
-                    Text(
-                        text = "已拍摄",
-                        color = GsfCyan,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
-            }
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = entry.displayName,
-                    color = GsfText,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "ISO ${entry.iso} · ${filmTypeLabel(entry.type)}",
-                    color = GsfMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isShot) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "已拍摄 · 点击查看 Rolls",
-                        color = GsfCyan,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+internal fun StockImage(entry: FilmEntry, modifier: Modifier) {
+    val context = LocalContext.current
+    val scale = remember(entry.image) {
+        val sizes = bounds ?: context.assets.open("film-bounds.json").bufferedReader().use {
+            JSONObject(it.readText()).also { json -> bounds = json }
+        }
+        val box = sizes.optJSONArray(entry.image.substringBeforeLast('.'))
+        if (box == null) ContentScale.Fit else object : ContentScale {
+            override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
+                val w = srcSize.width * box.getInt(4) / box.getInt(0)
+                val h = srcSize.height * box.getInt(5) / box.getInt(1)
+                val factor = minOf(dstSize.width / w, dstSize.height / h) * 0.85f
+                return ScaleFactor(factor, factor)
             }
         }
+    }
+    AsyncImage(
+        model = "file:///android_asset/${entry.fullAsset}",
+        contentDescription = entry.displayName,
+        contentScale = scale,
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(GsfSurface),
+    )
+}
+
+@Composable
+private fun FilmCard(entry: FilmEntry, isShot: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 8.dp)) {
+        StockImage(entry, Modifier.fillMaxWidth().aspectRatio(1.35f))
+        Spacer(Modifier.height(8.dp))
+        Text(entry.displayName, color = GsfText, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        Text("ISO ${entry.iso} · ${filmTypeLabel(entry.type)}", color = GsfMuted,
+            style = MaterialTheme.typography.bodySmall)
+        if (isShot) Text("已拍摄 ›", color = GsfAmber, style = MaterialTheme.typography.labelMedium)
     }
 }

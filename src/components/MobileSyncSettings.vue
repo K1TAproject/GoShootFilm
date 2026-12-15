@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
   padding: 5px 9px;
   border: 1px solid #3a4252;
   border-radius: 999px;
-  color: #9ca3af;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 
@@ -373,14 +373,14 @@ onBeforeUnmount(() => {
   padding: 9px 10px;
   border: 1px solid #28303d;
   border-radius: 7px;
-  background: #11161e;
+  background: var(--app-bg);
 }
 
 .sync-status-grid span,
 .device-row span,
 .pending-row span {
   display: block;
-  color: #8b94a3;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 
@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
 
 .sync-hint {
   margin: 12px 0 0;
-  color: #7f8998;
+  color: var(--app-text-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -425,9 +425,9 @@ onBeforeUnmount(() => {
   align-items: center;
   margin-top: 16px;
   padding: 14px;
-  border: 1px solid #303846;
+  border: 1px solid var(--app-border);
   border-radius: 9px;
-  background: #10151d;
+  background: var(--app-bg);
 }
 
 .qr-frame {
@@ -465,7 +465,7 @@ onBeforeUnmount(() => {
 
 .pairing-copy dt {
   flex: none;
-  color: #7f8998;
+  color: var(--app-text-muted);
 }
 
 .pairing-copy dd {
@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
   padding: 9px 10px;
   border: 1px solid #28303d;
   border-radius: 7px;
-  background: #11161e;
+  background: var(--app-bg);
 }
 
 .pending-row + .pending-row,
@@ -545,7 +545,7 @@ onBeforeUnmount(() => {
 
 .empty-hint {
   margin: 0;
-  color: #7f8998;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 

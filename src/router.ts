@@ -6,7 +6,8 @@ import Rolls from './views/Rolls.vue'
 import Albums from './views/Albums.vue'
 
 const routes = [
-    { path: '/', name: 'home', component: Home },
+    { path: '/', redirect: '/rolls' },
+    { path: '/overview', name: 'home', component: Home },
     { path: '/cameras', name: 'cameras', component: Cameras },
     { path: '/films', name: 'films', component: Films },
     { path: '/rolls', name: 'rolls', component: Rolls },

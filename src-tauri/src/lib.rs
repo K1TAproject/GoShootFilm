@@ -394,7 +394,7 @@ async fn get_rolls(state: tauri::State<'_, AppState>) -> Result<Vec<RollSummaryR
         FROM rolls r
         JOIN cameras c ON c.id = r.camera_id
         JOIN film_stocks f ON f.id = r.film_stock_id
-        ORDER BY r.shot_month DESC, r.id DESC
+        ORDER BY r.shot_month DESC, r.roll_index DESC
         "#,
     )
     .fetch_all(&state.db)
@@ -649,9 +649,6 @@ async fn add_roll(
         .begin()
         .await
         .map_err(|e| format!("无法开始新增拍摄卷事务: {e}"))?;
-    db::reindex_rolls(&mut transaction)
-        .await
-        .map_err(|e| format!("整理全局拍摄卷序号失败: {e}"))?;
     let next_roll_index = db::next_roll_index(&mut transaction)
         .await
         .map_err(|e| format!("计算全局拍摄卷序号失败: {e}"))?;
@@ -670,6 +667,9 @@ async fn add_roll(
         .await
         .map_err(|e| database_error("新增拍摄卷", e))?;
 
+    db::reindex_rolls(&mut transaction)
+        .await
+        .map_err(|e| format!("整理全局拍摄卷序号失败: {e}"))?;
     transaction
         .commit()
         .await
@@ -841,6 +841,11 @@ async fn update_roll(
         return Err("所选胶片型号不存在".into());
     }
 
+    let mut transaction = state
+        .db
+        .begin()
+        .await
+        .map_err(|e| format!("无法开始更新拍摄卷事务: {e}"))?;
     let result = sqlx::query(
         "UPDATE rolls SET camera_id = ?, film_stock_id = ?, shot_month = ?, city = ?, scanner = ?, note = ? WHERE id = ?",
     )
@@ -851,11 +856,19 @@ async fn update_roll(
     .bind(scanner)
     .bind(note)
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *transaction)
     .await
     .map_err(|e| database_error("更新拍摄卷", e))?;
 
     ensure_changed(result.rows_affected(), "拍摄卷")?;
+
+    db::reindex_rolls(&mut transaction)
+        .await
+        .map_err(|e| format!("整理全局拍摄卷序号失败: {e}"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|e| format!("提交更新拍摄卷失败: {e}"))?;
 
     Ok("Roll updated successfully!".into())
 }

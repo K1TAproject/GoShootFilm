@@ -19,13 +19,13 @@ defineProps<{
   min-width: 0;
   border: 1px solid #27303c;
   border-radius: 12px;
-  background: linear-gradient(145deg, #171c24, #12161d);
+  background: var(--app-surface);
   padding: 18px;
 }
 
 span,
 small {
-  color: #8f9bad;
+  color: var(--app-text-muted);
 }
 
 span {

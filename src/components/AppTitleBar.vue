@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import appIcon from '../assets/app-icon.png'
 
+defineProps<{ preview: boolean }>()
 const appWindow = getCurrentWindow()
 const maximized = ref(false)
 let stopResize: (() => void) | undefined
@@ -54,7 +55,11 @@ onBeforeUnmount(() => stopResize?.())
     <div class="titlebar-drag" @mousedown="handleTitlebarMouseDown">
       <img :src="appIcon" alt="">
       <span>GoShootFilm</span>
+      <small v-if="preview" class="accent">体验版</small>
     </div>
+    <slot />
+    <div class="titlebar-space" @mousedown="handleTitlebarMouseDown"></div>
+    <slot name="tools" />
     <div class="window-controls">
       <button type="button" aria-label="最小化" title="最小化" @click="runWindowAction(() => appWindow.minimize())">
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8.5h8" /></svg>
@@ -76,30 +81,30 @@ onBeforeUnmount(() => stopResize?.())
 .titlebar {
   position: relative;
   z-index: 900;
-  height: 40px;
+  height: 100%;
   display: flex;
   align-items: stretch;
   border-bottom: 1px solid var(--app-border);
-  background: rgba(8, 11, 16, 0.98);
+  background: #1d1e20;
   color: var(--app-text);
   user-select: none;
 }
 
 .titlebar-drag {
   min-width: 0;
-  flex: 1;
+  margin-right: 3vw;
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: 20px;
   font-weight: 650;
   letter-spacing: 0.01em;
 }
 
 .titlebar-drag img {
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   pointer-events: none;
 }
@@ -109,8 +114,8 @@ onBeforeUnmount(() => stopResize?.())
 .window-controls { display: flex; }
 
 .window-controls button {
-  width: 46px;
-  height: 39px;
+  width: clamp(32px, 3.3vw, 46px);
+  height: 100%;
   display: grid;
   place-items: center;
   border: 0;
@@ -121,7 +126,7 @@ onBeforeUnmount(() => stopResize?.())
 }
 
 .window-controls button:hover {
-  background: #1a2130;
+  background: var(--app-surface-hover);
   color: #ffffff;
 }
 
@@ -138,5 +143,11 @@ onBeforeUnmount(() => stopResize?.())
   stroke: currentColor;
   stroke-width: 1;
   shape-rendering: crispEdges;
+}
+.titlebar-space { flex: 1; min-width: 24px; }
+@media (max-width: 1000px) {
+  .titlebar-drag span { display: none; }
+  .titlebar-drag small { font-size: 11px; }
+  .titlebar-drag { margin: 0; }
 }
 </style>

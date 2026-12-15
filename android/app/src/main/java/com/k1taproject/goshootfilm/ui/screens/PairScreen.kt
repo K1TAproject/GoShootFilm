@@ -46,7 +46,7 @@ import com.k1taproject.goshootfilm.scan.QrScanner
 import com.k1taproject.goshootfilm.ui.GsfBorder
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurface
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.GsfCard
@@ -103,7 +103,7 @@ fun PairScreen(vm: GsfViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "局域网只读客户端",
-                color = GsfPurple,
+                color = GsfAmber,
                 style = MaterialTheme.typography.titleSmall,
             )
             Spacer(Modifier.height(18.dp))

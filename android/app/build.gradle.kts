@@ -26,6 +26,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    sourceSets.getByName("main").assets.srcDir("../../src/data/film-art")
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -43,6 +45,11 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            if (providers.gradleProperty("studioPreview").isPresent) {
+                applicationIdSuffix = ".preview"
+            }
+        }
         getByName("release") {
             isDebuggable = false
             signingConfig = signingConfigs.findByName("distribution")

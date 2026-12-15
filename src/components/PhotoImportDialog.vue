@@ -28,12 +28,12 @@ function frameValue(event: Event) {
       <header>
         <div>
           <span>{{ version === 'lab' ? '原始扫描' : '调色图' }}</span>
-          <h2 id="import-title">确认 Frame 与配对</h2>
+          <h2 id="import-title">确认帧号与配对</h2>
         </div>
         <button class="icon-button" type="button" aria-label="关闭导入窗口" @click="emit('close')">×</button>
       </header>
 
-      <p class="dialog-tip">Frame 优先取文件名末尾两位数字，请先处理所有红色问题和同版本冲突。</p>
+      <p class="dialog-tip">帧号优先取文件名末尾两位数字，请先处理所有红色问题和同版本冲突。</p>
       <div v-if="error" class="feedback-error" role="alert">{{ error }}</div>
 
       <div class="import-list">
@@ -44,26 +44,26 @@ function frameValue(event: Event) {
             <small v-if="item.issue" class="issue">{{ item.issue }}</small>
           </div>
           <label>
-            <span>Frame</span>
+            <span>帧号</span>
             <input
               type="number"
               min="1"
               max="99"
-              :value="item.frameNumber"
+              :disabled="busy" :value="item.frameNumber"
               placeholder="01–99"
               @input="emit('update-frame', index, frameValue($event))"
             />
           </label>
           <label v-if="item.existingVersion">
             <span>已有同版本</span>
-            <select :value="item.conflictAction" @change="emit('update-action', index, ($event.target as HTMLSelectElement).value as ImportConflictAction)">
+            <select :disabled="busy" :value="item.conflictAction" @change="emit('update-action', index, ($event.target as HTMLSelectElement).value as ImportConflictAction)">
               <option value="ask">请选择</option>
               <option value="skip">跳过</option>
               <option value="replace">替换引用</option>
               <option value="cancel">取消整批</option>
             </select>
           </label>
-          <div v-else class="status-chip">{{ item.pairedVersion ? '补充版本' : '新建 Frame' }}</div>
+          <div v-else class="status-chip">{{ item.pairedVersion ? '补充版本' : '新建记录' }}</div>
         </article>
       </div>
 
@@ -108,9 +108,9 @@ footer {
   padding: 16px 18px;
 }
 
-header { border-bottom: 1px solid #29313d; }
-footer { justify-content: flex-end; border-top: 1px solid #29313d; }
-header span { color: #8f9bad; font-size: 12px; }
+header { border-bottom: 1px solid var(--app-border); }
+footer { justify-content: flex-end; border-top: 1px solid var(--app-border); }
+header span { color: var(--app-text-muted); font-size: 12px; }
 h2 { margin: 4px 0 0; color: #f8fafc; font-size: 19px; }
 
 .dialog-tip {
@@ -128,9 +128,9 @@ h2 { margin: 4px 0 0; color: #f8fafc; font-size: 19px; }
   grid-template-columns: minmax(0, 1fr) 100px 150px;
   align-items: center;
   gap: 12px;
-  border: 1px solid #29313d;
+  border: 1px solid var(--app-border);
   border-radius: 8px;
-  background: #10151c;
+  background: var(--app-surface);
   padding: 12px;
 }
 
@@ -141,7 +141,7 @@ h2 { margin: 4px 0 0; color: #f8fafc; font-size: 19px; }
 .file-info small { display: block; margin-top: 4px; color: #8490a0; }
 .file-info .issue { color: #fca5a5; }
 
-label { display: flex; flex-direction: column; gap: 5px; color: #8f9bad; font-size: 11px; }
+label { display: flex; flex-direction: column; gap: 5px; color: var(--app-text-muted); font-size: 11px; }
 input,
 select { width: 100%; border: 1px solid #354052; border-radius: 6px; background: #0d1118; color: #e5e7eb; padding: 8px; }
 .status-chip { justify-self: end; border-radius: 999px; background: #222b37; color: #aeb9c7; padding: 6px 9px; font-size: 11px; }
@@ -150,7 +150,7 @@ select { width: 100%; border: 1px solid #354052; border-radius: 6px; background:
 .primary-btn,
 .secondary-btn { border: 1px solid #384152; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
 .icon-button { border: 0; background: transparent; color: #aeb8c5; font-size: 22px; }
-.primary-btn { background: #e5e7eb; color: #111827; }
+.primary-btn { background: #e5e7eb; color: var(--app-bg); }
 .secondary-btn { background: #1d2430; color: #d1d5db; }
 
 @media (max-width: 680px) {

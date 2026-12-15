@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:studio": "tauri dev --config src-tauri/tauri.preview.conf.json",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:android": "powershell -NoProfile -ExecutionPolicy Bypass -File android/tools/build-release.ps1",

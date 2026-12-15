@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onUnmounted, type ObjectDirective } from 'vue'
+import { computed, nextTick, ref, onUnmounted, type ObjectDirective } from 'vue'
+import Glyph from './Glyph.vue'
+import PhotoLightbox from './PhotoLightbox.vue'
+import PhotoVersionTabs from './PhotoVersionTabs.vue'
 import type { LabPreviewState, Photo, PhotoVersion } from '../types'
 import { photoImageUrl } from '../utils/photos'
 
@@ -11,10 +14,12 @@ const props = defineProps<{
   busy: boolean
   labLabel?: string
   editLabel?: string
+  resolve: (photo: Photo, version: PhotoVersion) => Promise<string | undefined>
 }>()
 
 const emit = defineEmits<{
-  (event: 'view', photo: Photo): void
+  (event: 'directory'): void
+  (event: 'update:version', version: PhotoVersion): void
   (event: 'favorite', photo: Photo): void
   (event: 'delete', photoId: number): void
   (event: 'image-error', photo: Photo, version: PhotoVersion): void
@@ -30,7 +35,7 @@ const sortedPhotos = computed(() => props.photos
   }))
 
 function photoLabel(photo: Photo) {
-  return photo.displayName || `Frame ${photo.frameNumber || '?'}`
+  return photo.displayName || String(photo.frameNumber ?? '?').padStart(2, '0')
 }
 
 function versionLabel(version = props.version) {
@@ -100,16 +105,37 @@ const vRequestPreview: ObjectDirective<HTMLElement, PreviewRequest> = {
 
 onUnmounted(() => previewObserver?.disconnect())
 
+const opened = ref<number>()
+function closeViewer(id: number) {
+  opened.value = undefined
+  nextTick(() => {
+    const frame = document.getElementById('frame-' + id)
+    frame?.scrollIntoView({ block: 'nearest' })
+    frame?.querySelector('button')?.focus({ preventScroll: true })
+  })
+}
 </script>
 
 <template>
+  <div class="toolbar">
+    <PhotoVersionTabs :model-value="version" :lab-label="labLabel"
+      :edit-count="photos.filter(p => p.editScanPath).length" :lab-count="photos.filter(p => p.labScanPath).length"
+      @update:model-value="emit('update:version', $event)" />
+    <span class="grow"></span>
+    <button :disabled="busy || !sortedPhotos.length" @click="emit('directory')"><Glyph name="folder"/> 打开目录</button>
+    <Glyph name="grid" class="accent"/>
+    <button title="灯箱" aria-label="灯箱" :disabled="!sortedPhotos.length" @click="opened = sortedPhotos[0].id"><Glyph name="viewer"/></button>
+  </div>
+  <PhotoLightbox v-if="opened != null" :photo-id="opened" :photos="sortedPhotos" :version="version" :previews="previews"
+    :original="labLabel || '扫描'" :resolve="resolve" @close="closeViewer" @favorite="emit('favorite', $event)"
+    @request="(photo, v) => emit('request-preview', photo, v)" />
   <div v-if="sortedPhotos.length === 0" class="empty-state">当前版本还没有可显示的影像。</div>
   <div v-else class="photo-grid">
     <article
       v-for="photo in sortedPhotos"
       :key="photo.id"
       v-request-preview="{ photo, version }"
-      class="photo-card"
+      :id="'frame-' + photo.id"
     >
       <div class="photo-frame">
         <button
@@ -117,7 +143,7 @@ onUnmounted(() => previewObserver?.disconnect())
           type="button"
           class="image-button"
           :aria-label="`打开 ${photoLabel(photo)} ${versionLabel()}大图`"
-          @click="emit('view', photo)"
+          @click="opened = photo.id"
         >
           <img
             :src="photoImageUrl(sourceFor(photo))"
@@ -131,8 +157,7 @@ onUnmounted(() => previewObserver?.disconnect())
 
         <div v-else-if="previewFor(photo)?.loading" class="photo-state">
           <span class="spinner"></span>
-          <strong>正在准备影像缩略图</strong>
-          <small>正式图库图片不会被修改</small>
+          <small>正在读取缩略图…</small>
         </div>
 
         <div v-else-if="errorFor(photo)" class="photo-state error-state">
@@ -142,152 +167,37 @@ onUnmounted(() => previewObserver?.disconnect())
         </div>
 
         <div v-else class="photo-state">
-          <strong>等待加载缩略图</strong>
-          <small>滚动到此处时加载缩略图</small>
+          <small>等待读取…</small>
         </div>
 
-        <button
-          class="photo-action delete-action"
-          type="button"
-          :disabled="busy"
-          aria-label="删除照片记录"
-          title="删除记录"
-          @click.stop="emit('delete', photo.id)"
-        >
-          ×
+      </div>
+      <div class="row photo-caption">
+        <span class="grow ellipsis" :title="photoLabel(photo)">{{ photoLabel(photo) }}</span>
+        <small v-if="!photo.editScanPath">仅{{ labLabel || '扫描' }}</small>
+        <small v-else-if="!photo.labScanPath">仅调色</small>
+        <button :aria-pressed="photo.isFavorite" :disabled="busy" aria-label="收藏" @click="emit('favorite', photo)">
+          <Glyph name="star" :filled="photo.isFavorite"/>
         </button>
-        <button
-          class="photo-action favorite-action"
-          type="button"
-          :class="{ active: photo.isFavorite }"
-          :aria-label="photo.isFavorite ? '取消收藏' : '收藏照片'"
-          :title="photo.isFavorite ? '取消收藏' : '收藏照片'"
-          @click.stop="emit('favorite', photo)"
-        >
-          {{ photo.isFavorite ? '★' : '☆' }}
+        <button class="delete-photo" :disabled="busy" :aria-label="'删除照片记录 ' + photoLabel(photo)"
+          title="删除照片记录" @click="emit('delete', photo.id)">
+          <Glyph name="trash"/>
         </button>
       </div>
-
-      <footer class="photo-footer">
-        <strong>{{ photoLabel(photo) }}</strong>
-      </footer>
     </article>
   </div>
 </template>
-
 <style scoped>
-.photo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 14px;
-}
-
-.photo-card {
-  min-width: 0;
-  overflow: visible;
-  border: 1px solid #29313d;
-  border-radius: 9px;
-  background: #10151c;
-  content-visibility: auto;
-  contain-intrinsic-size: 260px;
-}
-
-.photo-frame {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border-radius: 8px 8px 0 0;
-  background: #0b0f15;
-}
-
-.image-button {
-  width: 100%;
-  height: 100%;
-  display: block;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: zoom-in;
-}
-
-.image-button img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-
-.photo-state {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 7px;
-  padding: 18px;
-  color: #b7c0cd;
-  text-align: center;
-}
-
-.photo-state strong { font-size: 13px; }
-.photo-state small { color: #7e8998; line-height: 1.4; }
-.error-state { color: #fecaca; }
-.error-state small { color: #f1a8ad; overflow-wrap: anywhere; }
-.error-state button { padding: 5px 9px; font-size: 12px; }
-
-.spinner {
-  width: 22px;
-  height: 22px;
-  border: 2px solid #394454;
-  border-top-color: #d3dbe5;
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.photo-action {
-  position: absolute;
-  top: 8px;
-  width: 30px;
-  height: 30px;
-  opacity: 0;
-  pointer-events: none;
-  border: 1px solid #465165;
-  border-radius: 999px;
-  background: rgba(12, 17, 24, 0.88);
-  color: #e5e7eb;
-  cursor: pointer;
-  transition: opacity 140ms ease, background-color 140ms ease;
-}
-
-.photo-card:hover .photo-action,
-.photo-card:focus-within .photo-action {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.delete-action { left: 8px; font-size: 21px; line-height: 1; }
-.delete-action:hover { background: rgba(127, 29, 29, 0.92); }
-.favorite-action { right: 8px; }
-.favorite-action.active { color: #f5d0fe; }
-
-.photo-footer {
-  position: relative;
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  padding: 10px 11px;
-}
-
-.photo-footer strong { display: block; color: #dfe5ec; font-size: 12px; }
-.empty-state { color: #8f9bad; font-size: 13px; }
-
-@media (hover: none) {
-  .photo-action {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 246px), 1fr)); gap: 8px 14px; padding-top: 14px; }
+article { min-width: 0; }
+.photo-frame { display: grid; aspect-ratio: 1.8; border-radius: 3px; background: #0c0d0e; overflow: hidden; position: relative; }
+.image-button, .photo-state { position: absolute; inset: 0; }
+.image-button:focus-visible { outline-offset: -3px; }
+.image-button:hover { opacity: .86; }
+img { width: 100%; height: 100%; object-fit: cover; }
+.photo-state { display: grid; place-content: center; gap: 6px; overflow: auto; text-align: center; overflow-wrap: anywhere; }
+.photo-state button { color: var(--accent); }
+.photo-caption { font: 14px Consolas, monospace; gap: 4px; }
+.photo-caption button { min-width: 28px; min-height: 30px; }
+.delete-photo { color: var(--app-text-muted); margin-left: 4px; border-radius: 4px; }
+.delete-photo:is(:hover, :focus-visible):not(:disabled) { color: var(--app-danger); background: #412428; }
 </style>

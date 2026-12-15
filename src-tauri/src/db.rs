@@ -319,17 +319,20 @@ async fn sync_film_catalog(pool: &SqlitePool) -> Result<(), Box<dyn std::error::
 pub(crate) async fn reindex_rolls(
     transaction: &mut Transaction<'_, Sqlite>,
 ) -> Result<(), sqlx::Error> {
-    // roll_index 是面向用户的全局连续卷号，不是 SQLite 主键；删除级联后也必须消除空档。
-    let roll_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM rolls ORDER BY created_at, id")
-        .fetch_all(&mut **transaction)
-        .await?;
-    for (offset, roll_id) in roll_ids.into_iter().enumerate() {
-        sqlx::query("UPDATE rolls SET roll_index = ? WHERE id = ?")
-            .bind((offset + 1) as i64)
-            .bind(roll_id)
-            .execute(&mut **transaction)
-            .await?;
-    }
+    // 同月按原录入顺序，缺少拍摄月份的卷排在末尾。只写变化的卷，避免无效同步。
+    sqlx::query(
+        "WITH numbered AS (
+            SELECT id, ROW_NUMBER() OVER (
+                ORDER BY NULLIF(TRIM(shot_month), '') IS NULL,
+                         NULLIF(TRIM(shot_month), ''), created_at, id
+            ) AS new_index
+            FROM rolls
+        )
+        UPDATE rolls SET roll_index = numbered.new_index
+        FROM numbered WHERE rolls.id = numbered.id AND rolls.roll_index != numbered.new_index",
+    )
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 
@@ -1005,6 +1008,62 @@ mod tests {
             .await
             .expect("count photos");
         assert_eq!((roll_count, photo_count), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn roll_numbers_follow_shoot_month_and_preserve_links() {
+        let pool = memory_pool().await;
+        MIGRATOR.run(&pool).await.unwrap();
+        repair_legacy_camera_schema(&pool).await.unwrap();
+        sqlx::query("INSERT INTO cameras (brand, model) VALUES ('Nikon', 'F2')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO rolls (camera_id, film_stock_id, roll_index, shot_month, created_at) VALUES
+                (1, 1, 1, '2026-01', '2026-01-02'),
+                (1, 2, 2, NULL,      '2026-01-01'),
+                (1, 3, 3, '2025-07', '2026-02-01'),
+                (1, 4, 4, '2025-07', '2026-02-01'),
+                (1, 5, 5, '2026-01', '2026-01-01'),
+                (1, 6, 6, '',        '2026-01-02')",
+        ).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO photos (roll_id, frame_number) VALUES (3, 1)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let ordered = "SELECT id FROM rolls ORDER BY roll_index";
+        reindex_rolls(&mut tx).await.unwrap();
+        let ids: Vec<i64> = sqlx::query_scalar(ordered)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(ids, [3, 4, 5, 1, 2, 6]);
+
+        sqlx::query("UPDATE rolls SET shot_month = '2024-12' WHERE id = 2")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        reindex_rolls(&mut tx).await.unwrap();
+        let ids: Vec<i64> = sqlx::query_scalar(ordered)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(ids, [2, 3, 4, 5, 1, 6]);
+        let linked: (i64, i64) = sqlx::query_as(
+            "SELECT p.roll_id, r.roll_index FROM photos p JOIN rolls r ON r.id = p.roll_id",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(linked, (3, 2));
+        reindex_rolls(&mut tx).await.unwrap();
+        let writes: i64 = sqlx::query_scalar("SELECT changes()")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(writes, 0);
     }
 
     #[tokio::test]

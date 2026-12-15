@@ -3,13 +3,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import CascadingFilter from '../components/CascadingFilter.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PhotoGallery from '../components/PhotoGallery.vue'
 import PhotoImportDialog from '../components/PhotoImportDialog.vue'
-import PhotoLightbox from '../components/PhotoLightbox.vue'
-import PhotoVersionTabs from '../components/PhotoVersionTabs.vue'
+import CollectionWorkspace from '../components/CollectionWorkspace.vue'
+import CollectionActions from '../components/CollectionActions.vue'
+import Glyph from '../components/Glyph.vue'
+import FilmArtwork from '../components/FilmArtwork.vue'
 import RollCover from '../components/RollCover.vue'
 import type {
   Camera,
@@ -29,12 +31,24 @@ import type {
 } from '../types'
 import { errorMessage as formatError } from '../utils/errors'
 import { compactFilmTypeLabel, FILM_TYPES, filmDisplayName } from '../utils/films'
-import { isSupportedPhotoPath, photoImageUrl, PHOTO_EXTENSIONS } from '../utils/photos'
+import { isSupportedPhotoPath, PHOTO_EXTENSIONS } from '../utils/photos'
 
 const route = useRoute()
 const router = useRouter()
-const pageRoot = ref<HTMLElement>()
-const listScroll = ref(0)
+const descending = ref(true)
+let requestId = 0
+function canLeaveForm() {
+  return !(isEditing.value || currentView.value === 'add') || confirm('放弃未保存的编辑并离开？')
+}
+onBeforeRouteLeave(() => !(isBusy.value || importBusy.value) && canLeaveForm())
+onBeforeRouteUpdate(canLeaveForm)
+
+function restoreSelection() {
+  const saved = Number(localStorage.getItem('studio.roll'))
+  const item = filteredRolls.value.find(row => row.id === saved) || filteredRolls.value[0]
+  if (item) void openRollDetail(item.id, false)
+}
+
 
 const rolls = ref<RollSummary[]>([])
 const cameras = ref<Camera[]>([])
@@ -85,10 +99,6 @@ const editCity = ref('')
 const editScanner = ref('')
 const editNote = ref('')
 
-const lightboxImageSrc = ref<string>()
-const lightboxPhoto = ref<Photo>()
-const lightboxVersion = ref<PhotoVersion>('edit')
-const isLightboxOpen = ref(false)
 const importDialogOpen = ref(false)
 const importVersion = ref<PhotoVersion>('edit')
 const importItems = ref<ImportAnalysisItem[]>([])
@@ -119,36 +129,6 @@ function thumbnailKey(photo: Photo, version: PhotoVersion) {
   return `${version}:${photo.id}`
 }
 
-function openLightbox(photo: Photo) {
-  const version = activePhotoVersion.value
-  lightboxPhoto.value = photo
-  lightboxVersion.value = version
-  const source = version === 'edit'
-    ? photo.editScanPath
-    : labPreviews.value[photo.id]?.previewPath || thumbnailPreviews.value[thumbnailKey(photo, version)]?.previewPath
-  lightboxImageSrc.value = photoImageUrl(source)
-  isLightboxOpen.value = true
-  if (version === 'lab') {
-    void loadLabPreview(photo).then(previewPath => {
-      if (previewPath && isLightboxOpen.value && lightboxPhoto.value?.id === photo.id && lightboxVersion.value === 'lab') {
-        lightboxImageSrc.value = photoImageUrl(previewPath)
-      } else if (!previewPath && labPreviews.value[photo.id]?.error) {
-        visibleError.value = labPreviews.value[photo.id].error || '原始扫描图片无法读取'
-      }
-    })
-  }
-}
-
-function closeLightbox() {
-  isLightboxOpen.value = false
-  lightboxImageSrc.value = undefined
-  lightboxPhoto.value = undefined
-}
-
-function handleWindowKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && isLightboxOpen.value) closeLightbox()
-}
-
 function chooseDefaultPhotoVersion(photos: Photo[]) {
   activePhotoVersion.value = photos.some(photo => photo.editScanPath)
     ? 'edit'
@@ -161,7 +141,6 @@ async function loadLabPreview(photo: Photo): Promise<string | undefined> {
   if (!photo.labScanPath) return
   const existing = labPreviews.value[photo.id]
   if (existing?.previewPath) return existing.previewPath
-  if (existing?.loading) return
   labPreviews.value[photo.id] = { loading: true }
   try {
     const preview = await invoke<LabPreview>('get_lab_preview', { photoId: photo.id })
@@ -203,16 +182,6 @@ function handleVersionImageError(photo: Photo, version: PhotoVersion) {
   imageErrors.value = { ...imageErrors.value, [`${version}:${photo.id}`]: reason }
 }
 
-function handleLightboxImageError() {
-  if (lightboxPhoto.value) {
-    handleVersionImageError(lightboxPhoto.value, lightboxVersion.value)
-  }
-  visibleError.value = lightboxVersion.value === 'lab'
-    ? '原始扫描预览无法显示；原始文件未被修改。'
-    : '调色图不存在或图片无法读取。'
-  closeLightbox()
-}
-
 async function fetchRolls() {
   isLoading.value = true
   visibleError.value = ''
@@ -242,10 +211,6 @@ async function fetchRolls() {
       }
     }
 
-    const routeRollId = Number(route.query.roll)
-    if (Number.isInteger(routeRollId) && routeRollId > 0) {
-      await openRollDetail(routeRollId, false)
-    }
   } catch (err) {
     console.error('Failed to fetch rolls:', err)
     visibleError.value = formatError(err, '无法读取拍摄卷数据')
@@ -346,10 +311,8 @@ const filteredRolls = computed(() => {
       return matchFilmBrand && matchFilmName && matchFilmType && matchCameraBrand && matchCameraModel && matchScanner && matchShotYear && matchShotMonth
     })
     .sort((a, b) => {
-      const aTime = a.shotMonth ? new Date(`${a.shotMonth}-01`).getTime() : 0
-      const bTime = b.shotMonth ? new Date(`${b.shotMonth}-01`).getTime() : 0
-      if (aTime !== bTime) return bTime - aTime
-      return b.index - a.index
+      if (Boolean(a.shotMonth) !== Boolean(b.shotMonth)) return a.shotMonth ? -1 : 1
+      return descending.value ? b.index - a.index : a.index - b.index
     })
 })
 
@@ -362,6 +325,10 @@ function applyFilters() {
   activeScanner.value = draftScanner.value
   activeShotYear.value = draftShotYear.value
   activeShotMonth.value = draftShotMonth.value
+  if (!filteredRolls.value.some(row => row.id === selectedRoll.value?.id)) {
+    if (filteredRolls.value.length) void openRollDetail(filteredRolls.value[0].id)
+    else void backToGrid()
+  }
 }
 
 function resetFilters() {
@@ -381,6 +348,7 @@ function resetFilters() {
   activeScanner.value = ''
   activeShotYear.value = ''
   activeShotMonth.value = ''
+  if (!selectedRoll.value) restoreSelection()
 }
 
 function resetAddForm() {
@@ -403,34 +371,23 @@ function resetEditForm(roll: RollDetail) {
 
 function openAddForm() {
   if (sortedCameras.value.length === 0) {
-    visibleError.value = '请先在 Equipment 页面添加至少一台胶片相机'
+    visibleError.value = '请先在器材页添加至少一台胶片相机'
     return
   }
-  if (currentView.value === 'grid') listScroll.value = scrollPosition()
+  requestId++
+  isLoading.value = false
   resetAddForm()
   currentView.value = 'add'
-  requestAnimationFrame(() => scrollContainer().scrollTo({ top: 0, behavior: 'auto' }))
-}
-
-function scrollContainer(): Window | HTMLElement {
-  return pageRoot.value?.closest('.main-content') as HTMLElement || window
-}
-
-function scrollPosition() {
-  const container = scrollContainer()
-  return container === window ? window.scrollY : (container as HTMLElement).scrollTop
-}
-
-function restoreListScroll() {
-  requestAnimationFrame(() => scrollContainer().scrollTo({ top: listScroll.value, behavior: 'auto' }))
 }
 
 async function openRollDetail(rollId: number, syncRoute = true) {
-  if (currentView.value === 'grid') listScroll.value = scrollPosition()
+  const request = ++requestId
   isLoading.value = true
   visibleError.value = ''
   try {
     const roll = await invoke<RollDetail>('get_roll_detail', { id: rollId })
+    if (request !== requestId) return
+    visibleInfo.value = ''
     selectedRoll.value = { ...roll, photos: roll.photos || [] }
     labPreviews.value = {}
     thumbnailPreviews.value = {}
@@ -438,16 +395,17 @@ async function openRollDetail(rollId: number, syncRoute = true) {
     chooseDefaultPhotoVersion(selectedRoll.value.photos)
     resetEditForm(selectedRoll.value)
     isEditing.value = false
+    localStorage.setItem('studio.roll', String(selectedRoll.value.id))
     currentView.value = 'detail'
     if (syncRoute && String(route.query.roll || '') !== String(rollId)) {
-      await router.push({ name: 'rolls', query: { ...route.query, roll: String(rollId) } })
+      await router.push({ name: 'rolls', query: { ...route.query, new: undefined, roll: String(rollId) } })
     }
-    requestAnimationFrame(() => scrollContainer().scrollTo({ top: 0, behavior: 'auto' }))
   } catch (err) {
+    if (request !== requestId) return
     console.error('Failed to fetch roll detail:', err)
     visibleError.value = formatError(err, '读取拍摄卷详情失败')
   } finally {
-    isLoading.value = false
+    if (request === requestId) isLoading.value = false
   }
 }
 
@@ -456,18 +414,18 @@ function viewDetail(roll: RollSummary) {
 }
 
 async function backToGrid(syncRoute = true) {
+  ++requestId
+  isLoading.value = false
   currentView.value = 'grid'
   selectedRoll.value = null
   labPreviews.value = {}
   thumbnailPreviews.value = {}
   imageErrors.value = {}
-  closeLightbox()
   isEditing.value = false
   isDraggingFiles.value = false
-  if (syncRoute && route.query.roll) {
+  if (syncRoute && (route.query.roll || route.query.new)) {
     await router.replace({ name: 'rolls' })
   }
-  restoreListScroll()
 }
 
 async function backFromDetail() {
@@ -554,13 +512,19 @@ async function handleDeleteRoll() {
   isBusy.value = true
   visibleError.value = ''
   try {
+    const position = Math.max(0, filteredRolls.value.findIndex(row => row.id === selectedRoll.value?.id))
     await invoke('delete_roll', { id: selectedRoll.value.id })
     const cameraId = Number(route.query.camera)
     const filmId = Number(route.query.film)
     const hasParent = (route.query.from === 'camera' && Number.isInteger(cameraId) && cameraId > 0)
       || (route.query.from === 'film' && Number.isInteger(filmId) && filmId > 0)
+    if (hasParent) isBusy.value = false
     await backFromDetail()
-    if (!hasParent) await fetchRolls()
+    if (!hasParent) {
+      await fetchRolls()
+      const next = filteredRolls.value[Math.min(position, filteredRolls.value.length - 1)]
+      if (next) await openRollDetail(next.id, false)
+    }
     visibleInfo.value = '拍摄卷已删除，其余拍摄卷已按全局顺序重新编号。'
   } catch (err) {
     console.error('Failed to delete roll:', err)
@@ -628,7 +592,7 @@ async function openImportReview(version: PhotoVersion, filePaths: string[]) {
 async function selectAndImportPhotos(version: PhotoVersion) {
   if (!selectedRoll.value) return
   if (!libraryAvailable.value) {
-    visibleError.value = '尚未设置可用的图库目录，请先在左侧“图库设置”中选择位置。'
+    visibleError.value = '尚未设置可用的图库目录，请先在设置的“图库”中选择位置。'
     return
   }
 
@@ -655,7 +619,14 @@ async function selectAndImportPhotos(version: PhotoVersion) {
 function updateImportFrame(index: number, value?: number) {
   const item = importItems.value[index]
   if (!item) return
-  importItems.value[index] = { ...item, frameNumber: value, issue: undefined }
+  const match = selectedRoll.value?.photos.find(p => p.frameNumber === value)
+  const lab = importVersion.value === 'lab'
+  const existingVersion = Boolean(lab ? match?.labScanPath : match?.editScanPath)
+  importItems.value[index] = {
+    ...item, frameNumber: value, issue: undefined, existingVersion,
+    pairedVersion: Boolean(lab ? match?.editScanPath : match?.labScanPath),
+    conflictAction: existingVersion ? 'ask' : 'add',
+  }
 }
 
 function updateImportAction(index: number, value: ImportConflictAction) {
@@ -727,7 +698,7 @@ async function confirmPhotoImport() {
 async function setupNativeDragDrop() {
   try {
     unlistenDragDrop = await getCurrentWebview().onDragDropEvent(event => {
-      if (currentView.value !== 'detail' || !selectedRoll.value) return
+      if (currentView.value !== 'detail' || !selectedRoll.value || isEditing.value || isBusy.value || importDialogOpen.value || document.querySelector('dialog[open],.settings-overlay')) return
 
       if (event.payload.type === 'enter') {
         isDraggingFiles.value = true
@@ -769,6 +740,7 @@ async function toggleFavorite(photo: Photo) {
       isFavorite: next
     })
     photo.isFavorite = next
+    await fetchRolls()
   } catch (err) {
     console.error('Failed to update favorite status:', err)
     visibleError.value = formatError(err, '更新收藏状态失败')
@@ -792,7 +764,11 @@ async function revealPhotoOriginalLocation() {
 }
 
 async function deletePhoto(photoId: number) {
-  if (!confirm('确定删除这条照片记录吗？只会清理可再生预览，原始扫描图和调色图文件都会保留。')) return
+  const current = selectedRoll.value
+  const photo = current?.photos.find(item => item.id === photoId)
+  if (!current || !photo) return
+  const label = `第 ${current.index} 卷 · 第 ${photo.frameNumber ?? '?'} 帧`
+  if (!confirm(`确认删除照片记录？\n${label}\n扫描图和调色图的关联将同时移除，正式文件会保留。`)) return
   isBusy.value = true
   visibleError.value = ''
   try {
@@ -807,10 +783,16 @@ async function deletePhoto(photoId: number) {
       delete thumbnailPreviews.value[`${version}:${photoId}`]
       delete imageErrors.value[`${version}:${photoId}`]
     }
+    await fetchRolls()
     visibleInfo.value = '照片记录已删除；正式图库文件已保留。'
   } catch (err) {
     console.error('Failed to delete photo:', err)
-    visibleError.value = formatError(err, '移除照片记录失败')
+    const message = formatError(err, '移除照片记录失败')
+    if (message.includes('已移除') && selectedRoll.value) {
+      await fetchRolls()
+      await openRollDetail(selectedRoll.value.id, false)
+    }
+    visibleError.value = message
   } finally {
     isBusy.value = false
   }
@@ -844,14 +826,20 @@ watch(
 )
 
 onMounted(() => {
-  fetchRolls()
+  void fetchRolls().then(() => {
+    const id = Number(route.query.roll)
+    if (rolls.value.some(item => item.id === id)) void openRollDetail(id, false)
+    else if (route.query.new) {
+      openAddForm()
+      const camera = sortedCameras.value.find(item => item.id === Number(route.query.new))
+      if (camera) formCameraId.value = camera.id
+    } else restoreSelection()
+  })
   setupNativeDragDrop()
-  window.addEventListener('keydown', handleWindowKeydown)
   window.addEventListener('goshootfilm:library-changed', refreshLibraryAvailability)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleWindowKeydown)
   window.removeEventListener('goshootfilm:library-changed', refreshLibraryAvailability)
   if (unlistenDragDrop) {
     unlistenDragDrop()
@@ -861,14 +849,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section ref="pageRoot" class="page">
-    <div v-if="visibleError" class="feedback-error" role="alert">{{ visibleError }}</div>
-    <div v-else-if="visibleInfo" class="feedback-info" role="status">{{ visibleInfo }}</div>
-    <div v-else-if="isLoading" class="feedback-info">正在读取拍摄卷数据…</div>
-    <div v-if="currentView === 'grid'" class="stack">
-      <PageHeader title="Rolls" subtitle="整理全部拍摄卷" />
-
-      <div class="filter-panel">
+  <CollectionWorkspace v-model:descending="descending" title="拍摄卷" create="新建卷"
+    :selected="selectedRoll?.id" :listing="currentView === 'grid'" :total="rolls.length" :count="filteredRolls.length"
+    :locked="isBusy || importBusy || isEditing || currentView === 'add'" :loading="isLoading" :info="visibleInfo" :error="visibleError"
+    @add="openAddForm" @clear="visibleInfo = visibleError = ''">
+    <template #filters>
         <CascadingFilter
           v-model:model-group="draftFilmBrand"
           v-model:model-item="draftFilmName"
@@ -892,45 +877,25 @@ onUnmounted(() => {
         />
         <button class="primary-btn" @click="applyFilters">确定</button>
         <button class="secondary-btn fixed-action" @click="resetFilters">重置筛选</button>
-      </div>
-
-      <div class="roll-list">
-        <button class="add-card" @click="openAddForm">
-          <span class="plus-mark">+</span>
-          <span>添加新卷</span>
-        </button>
-
-        <button
-          v-for="roll in filteredRolls"
-          :key="roll.id"
-          type="button"
-          class="roll-card"
-          @click="viewDetail(roll)"
-        >
-          <RollCover
-            :roll-id="roll.id"
-            :has-cover="Boolean(roll.coverPath)"
-            :alt="filmDisplayName(roll.filmBrand, roll.filmName)"
-          />
-          <div class="card-body">
-            <div class="card-kicker">第 {{ roll.index }} 卷</div>
-            <h2>{{ filmDisplayName(roll.filmBrand, roll.filmName) }}</h2>
-            <div class="roll-meta-lines">
-              <span><b>设备</b>{{ roll.cameraInfo }}</span>
-              <span><b>时间</b>{{ roll.shotMonth || '未记录' }}</span>
-              <span><b>地点</b>{{ roll.city || '未记录' }}</span>
-            </div>
+    </template>
+    <template #list>
+      <button v-for="roll in filteredRolls" :key="roll.id" class="entry" :aria-current="roll.id === selectedRoll?.id" @click="viewDetail(roll)">
+        <RollCover v-if="roll.coverPath" :key="roll.coverPath" :roll-id="roll.id" has-cover :alt="roll.city || roll.cameraInfo" />
+        <FilmArtwork v-else :brand="roll.filmBrand" :name="roll.filmName" />
+        <div class="grow">
+          <strong class="roll-stock" :title="roll.filmInfo">{{ filmDisplayName(roll.filmBrand, roll.filmName) }}</strong>
+          <div class="row">
+            <span class="number">{{ String(roll.index).padStart(3, '0') }}</span>
+            <small class="grow ellipsis" :title="roll.city">{{ roll.city || '未记录地点' }}</small>
+            <small>{{ roll.photoCount }} 张</small>
           </div>
-          <span class="roll-photo-count">{{ roll.photoCount }} 张</span>
-        </button>
+          <small class="ellipsis">{{ roll.shotMonth || '未记录' }}　·　{{ roll.cameraInfo }}</small>
+        </div>
+      </button>
+    </template>
 
-      </div>
-
-      <div v-if="filteredRolls.length === 0" class="empty-state">没有符合条件的拍摄卷。</div>
-    </div>
-
-    <div v-else-if="currentView === 'add'" class="stack">
-      <PageHeader title="新增拍摄卷" show-back @back="backToGrid()" />
+    <div v-if="currentView === 'add'" class="stack">
+      <PageHeader title="新增拍摄卷" show-back @back="selectedRoll ? currentView = 'detail' : backToGrid()" />
 
       <div class="form-panel">
         <label>
@@ -963,34 +928,37 @@ onUnmounted(() => {
         </label>
         <div class="form-actions full-width">
           <button class="primary-btn" :disabled="isBusy" @click="handleAddRoll">保存</button>
-          <button class="secondary-btn" @click="backToGrid()">取消</button>
+          <button class="secondary-btn" @click="selectedRoll ? currentView = 'detail' : backToGrid()">取消</button>
         </div>
       </div>
     </div>
 
-    <div v-else-if="currentView === 'detail' && selectedRoll" class="stack">
-      <PageHeader title="卷详情" show-back @back="backFromDetail">
-        <div class="actions">
-          <button v-if="!isEditing" class="secondary-btn" @click="isEditing = true">编辑</button>
-          <button v-if="!isEditing" class="danger-btn" :disabled="isBusy" @click="handleDeleteRoll">删除</button>
-        </div>
-      </PageHeader>
 
-      <div class="detail-layout">
-        <div v-if="!isEditing" class="detail-panel">
-          <div class="card-kicker">第 {{ selectedRoll.index }} 卷</div>
-          <h2>{{ filmDisplayName(selectedRoll.filmBrand, selectedRoll.filmName) }}</h2>
-          <div class="detail-grid">
-            <span>设备</span><strong>{{ selectedRoll.cameraInfo }}</strong>
-            <span>胶卷</span><strong>{{ filmDisplayName(selectedRoll.filmBrand, selectedRoll.filmName) }}</strong>
-            <span>日期</span><strong>{{ selectedRoll.shotMonth || '未记录' }}</strong>
-            <span>地点</span><strong>{{ selectedRoll.city || '未记录' }}</strong>
-            <span>扫描仪</span><strong>{{ selectedRoll.scanner || '未记录' }}</strong>
-            <span>备注</span><strong>{{ selectedRoll.note || '暂无备注' }}</strong>
+    <template v-else-if="selectedRoll">
+      <button v-if="route.query.from" class="secondary-btn" @click="backFromDetail">← 返回{{ route.query.from === 'camera' ? '器材' : '胶卷型号' }}</button>
+      <button v-else class="compact secondary-btn" @click="backToGrid()">☰ 拍摄卷</button>
+      <div v-if="!isEditing" class="collection-heading row wrap">
+        <RouterLink :to="{ name: 'films', query: { film: selectedRoll.filmId } }" aria-label="查看胶卷型号">
+          <FilmArtwork :brand="selectedRoll.filmBrand" :name="selectedRoll.filmName"/>
+        </RouterLink>
+        <div class="grow">
+          <div class="row wrap">
+            <span class="number">第 {{ String(selectedRoll.index).padStart(3, '0') }} 卷</span>
+            <RouterLink :to="{ name: 'films', query: { film: selectedRoll.filmId } }"><h1>{{ filmDisplayName(selectedRoll.filmBrand, selectedRoll.filmName) }} ›</h1></RouterLink>
+          </div>
+          <div class="row wrap muted">
+            <RouterLink :to="{ name: 'cameras', query: { camera: selectedRoll.cameraId } }"><Glyph name="camera"/> {{ selectedRoll.cameraInfo }}</RouterLink>
+            <span>{{ selectedRoll.shotMonth || '未记录月份' }}</span>
+            <span>{{ selectedRoll.city || '未记录地点' }}</span>
+            <span v-if="selectedRoll.scanner">{{ selectedRoll.scanner }}</span>
+            <span>{{ selectedRoll.photos.length }} 张　/　{{ selectedRoll.photos.filter(p => p.isFavorite).length }} 张收藏</span>
           </div>
         </div>
-
-        <div v-else class="form-panel detail-panel">
+        <CollectionActions :busy="isBusy || isLoading" :available="libraryAvailable" :version="activePhotoVersion" original="扫描"
+          @edit="resetEditForm(selectedRoll); isEditing = true" @remove="handleDeleteRoll" @import="selectAndImportPhotos"/>
+      </div>
+      <details v-if="selectedRoll.note && !isEditing" class="note"><summary>备注</summary>{{ selectedRoll.note }}</details>
+        <div v-if="isEditing" class="form-panel detail-panel">
           <label>
             <span>胶卷型号</span>
             <select v-model.number="editFilmId">
@@ -1024,61 +992,31 @@ onUnmounted(() => {
             <button class="secondary-btn" @click="isEditing = false">取消</button>
           </div>
         </div>
-      </div>
 
-      <section class="related-section">
-        <div class="gallery-toolbar">
-          <div>
-            <div class="section-title">影像浏览</div>
-          </div>
-          <PhotoVersionTabs
-            :model-value="activePhotoVersion"
-            :edit-count="editCount"
-            :lab-count="labCount"
-            @update:model-value="switchPhotoVersion"
-          />
-          <div class="gallery-actions">
-            <button
-              v-if="activeVersionCount > 0"
-              class="secondary-btn"
-              :disabled="isBusy"
-              @click="revealPhotoOriginalLocation"
-            >
-              打开图片原始位置
-            </button>
-            <button class="secondary-btn" :disabled="isBusy || !libraryAvailable" @click="selectAndImportPhotos('edit')">导入调色图</button>
-            <button class="secondary-btn" :disabled="isBusy || !libraryAvailable" @click="selectAndImportPhotos('lab')">导入原始扫描</button>
-          </div>
-        </div>
-
-        <div
-          :class="['drop-zone', isDraggingFiles ? 'drag-active' : '']"
-        >
+      <div v-if="!isEditing" class="drop-zone" :class="{ 'drag-active': isDraggingFiles }">
           <PhotoGallery
             :photos="selectedRoll.photos"
             :version="activePhotoVersion"
             :previews="thumbnailPreviews"
             :image-errors="imageErrors"
             :busy="isBusy"
-            @view="openLightbox"
+            @update:version="switchPhotoVersion"
+            @directory="revealPhotoOriginalLocation"
+            :resolve="async (photo, version) => version === 'lab' ? loadLabPreview(photo) : photo.editScanPath"
             @favorite="toggleFavorite"
             @delete="deletePhoto"
             @image-error="handleVersionImageError"
             @request-preview="loadPhotoThumbnail"
             @retry-preview="retryPhotoThumbnail"
           />
-        </div>
-      </section>
-    </div>
 
-    <PhotoLightbox
-      :open="isLightboxOpen"
-      :source="lightboxImageSrc"
-      :frame-number="lightboxPhoto?.frameNumber"
-      :version="lightboxVersion"
-      @close="closeLightbox"
-      @image-error="handleLightboxImageError"
-    />
+      </div>
+    </template>
+    <div v-else-if="!isLoading" class="empty-state">
+      <button v-if="!sortedCameras.length" class="primary-btn" @click="router.push('/cameras')">登记胶片机身</button>
+      <button v-else-if="!rolls.length" class="primary-btn" @click="openAddForm">新建第一卷</button>
+      <span v-else>请选择拍摄卷</span>　<RouterLink to="/albums">数码相册 ›</RouterLink>
+    </div>
 
     <PhotoImportDialog
       :open="importDialogOpen"
@@ -1091,238 +1029,18 @@ onUnmounted(() => {
       @update-action="updateImportAction"
       @confirm="confirmPhotoImport"
     />
-  </section>
+  </CollectionWorkspace>
 </template>
 
 <style scoped>
-.stack {
-  gap: 18px;
-}
-
-h2 {
-  font-size: 18px;
-  line-height: 1.3;
-}
-
-.filter-panel,
-.form-panel,
-.detail-panel,
-.related-section {
-  width: 100%;
-  min-width: 0;
-  background: #151922;
-  border: 1px solid #262c38;
-  border-radius: 8px;
-  padding: 16px;
-}
-
-.filter-panel {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) auto auto;
-  gap: 10px;
-  align-items: center;
-  font-size: 12px;
-}
-
-select:disabled {
-  border-color: #252c37;
-  background: #11151c;
-  color: #626d7b;
-  cursor: not-allowed;
-}
-
-.primary-btn,
-.secondary-btn,
-.danger-btn {
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
-}
-
-.danger-btn {
-  border-color: #56363d;
-  background: #261a1e;
-  color: #e7a6ae;
-}
-
-.danger-btn:hover {
-  border-color: #76444d;
-  background: #352127;
-  color: #fecdd3;
-}
-
-.fixed-action {
-  min-width: 96px;
-}
-
-.roll-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.roll-card,
-.add-card {
-  min-width: 0;
-  border: 1px solid #262c38;
-  border-radius: 10px;
-  background: #151922;
-  color: inherit;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
-}
-
-.roll-card {
-  position: relative;
-  width: 100%;
-  height: 166px;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) auto;
-  align-items: stretch;
-  padding: 0 20px 0 0;
-  text-align: left;
-}
-
-.roll-card:hover,
-.add-card:hover {
-  border-color: #4b5563;
-  background: #1a202b;
-  transform: translateY(-2px);
-}
-
-.card-body {
-  min-width: 0;
-  align-self: center;
-  padding: 20px;
-}
-
-.roll-card h2 {
+.roll-stock {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.card-kicker {
-  margin-bottom: 8px;
-  color: #9ca3af;
-  font-size: 12px;
-}
-
-.roll-meta-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.roll-meta-lines span {
-  color: #cbd5e1;
-  font-size: 12px;
-}
-
-.roll-meta-lines b {
-  display: inline-block;
-  width: 44px;
-  color: #778394;
-  font-weight: 500;
-}
-
-.roll-photo-count {
-  align-self: center;
-  color: #8591a1;
-  font-size: 12px;
-}
-
-.add-card {
-  width: 100%;
-  min-height: 84px;
-}
-
-.detail-layout {
-  display: block;
-}
-
-.detail-grid {
-  grid-template-columns: 90px minmax(0, 1fr);
-}
-
-.gallery-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-
-.gallery-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.path-notice {
-  margin-bottom: 12px;
-}
-
-.drop-zone {
-  width: 100%;
-  min-width: 0;
-  border: 1px dashed transparent;
-  border-radius: 8px;
-  padding: 0;
-}
-
-.drop-zone.drag-active {
-  border-color: #4b5563;
-  background: rgba(75, 85, 99, 0.08);
-  padding: 12px;
-}
-
-@media (max-width: 900px) {
-  .filter-panel {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .roll-card {
-    grid-template-columns: 150px minmax(0, 1fr);
-    padding-right: 0;
-  }
-
-  .roll-photo-count {
-    display: none;
-  }
-
-  .gallery-toolbar {
-    grid-template-columns: 1fr;
-    align-items: start;
-  }
-}
-
-@media (max-width: 760px) {
-  .filter-panel {
-    grid-template-columns: 1fr;
-  }
-
-  .roll-card {
-    grid-template-columns: 110px minmax(0, 1fr);
-    height: 156px;
-  }
-
-  .roll-cover {
-    height: 156px;
-  }
-
-  .card-body {
-    padding: 14px;
-  }
-
-  .roll-meta-lines {
-    gap: 4px;
-    margin-top: 8px;
-  }
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.3;
+  margin-bottom: 4px;
 }
 </style>

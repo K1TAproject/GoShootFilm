@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import EquipmentItems from '../components/EquipmentItems.vue'
-import StatCard from '../components/StatCard.vue'
+import RollCover from '../components/RollCover.vue'
+import DigitalAlbumCover from '../components/DigitalAlbumCover.vue'
 import type { Camera, CameraDetail, CameraRoll, DigitalAlbum, EquipmentItem, RollSummary } from '../types'
 import { errorMessage as formatError } from '../utils/errors'
 import { filmDisplayName } from '../utils/films'
@@ -12,8 +13,6 @@ import { filmDisplayName } from '../utils/films'
 const cameras = ref<Camera[]>([])
 const route = useRoute()
 const router = useRouter()
-const pageRoot = ref<HTMLElement>()
-const gridScroll = ref(0)
 const allRolls = ref<RollSummary[]>([])
 const equipmentItems = ref<EquipmentItem[]>([])
 const digitalAlbums = ref<DigitalAlbum[]>([])
@@ -24,7 +23,10 @@ const categoryOptions = [
   { value: 'lens', label: '镜头' },
   { value: 'other', label: '其他' },
 ] as const
-const currentView = ref<'grid' | 'add' | 'detail'>('grid')
+const currentView = ref<'grid' | 'add' | 'detail' | 'item'>('grid')
+const selectedItem = ref<EquipmentItem | null>(null)
+const addingItem = ref<EquipmentItem['category'] | null>(null)
+const addMenu = ref<HTMLDetailsElement>()
 
 const formBrand = ref('')
 const formModel = ref('')
@@ -102,9 +104,12 @@ const sortedCameras = computed(() => {
   )
 })
 
-const lensCount = computed(() => equipmentItems.value.filter(item => item.category === 'lens').length)
-const otherCount = computed(() => equipmentItems.value.filter(item => item.category === 'other').length)
 const equipmentCount = computed(() => cameras.value.length + equipmentItems.value.length)
+const showCameras = computed(() => activeCategory.value === 'all' || activeCategory.value === 'camera')
+const visibleItems = computed(() => equipmentItems.value.filter(item =>
+  activeCategory.value === 'all' || item.category === activeCategory.value
+))
+const categoryCount = computed(() => (showCameras.value ? cameras.value.length : 0) + visibleItems.value.length)
 const cameraAlbums = computed(() => selectedCamera.value
   ? digitalAlbums.value.filter(album => album.cameraId === selectedCamera.value?.id)
   : [])
@@ -127,10 +132,10 @@ function resetCameraForm() {
 }
 
 function openAddForm() {
-  if (currentView.value === 'grid') gridScroll.value = scrollPosition()
+  ++request
+  isLoading.value = false
   resetCameraForm()
   currentView.value = 'add'
-  requestAnimationFrame(() => scrollContainer().scrollTo({ top: 0, behavior: 'auto' }))
 }
 
 async function handleAddCamera() {
@@ -156,7 +161,7 @@ async function handleAddCamera() {
       note: formNote.value || null
     })
     resetCameraForm()
-    currentView.value = 'grid'
+    await backToGrid()
     await fetchCameras()
   } catch (err) {
     console.error('Failed to add camera:', err)
@@ -166,32 +171,32 @@ async function handleAddCamera() {
   }
 }
 
-function scrollContainer(): Window | HTMLElement {
-  return pageRoot.value?.closest('.main-content') as HTMLElement || window
+let request = 0
+function canLeaveForm() {
+  return !(isEditing.value || addingItem.value || currentView.value === 'add') || confirm('放弃未保存的编辑并离开？')
 }
-
-function scrollPosition() {
-  const container = scrollContainer()
-  return container === window ? window.scrollY : (container as HTMLElement).scrollTop
-}
+onBeforeRouteLeave(() => !isBusy.value && canLeaveForm())
+onBeforeRouteUpdate(canLeaveForm)
 
 async function viewDetail(camera: Camera, updateRoute = true) {
-  if (currentView.value === 'grid') gridScroll.value = scrollPosition()
   isLoading.value = true
   visibleError.value = ''
+  const current = ++request
   try {
     const res = await invoke<CameraDetail>('get_camera_detail', { id: camera.id })
+    if (current !== request) return
+    selectedItem.value = null
     selectedCamera.value = res.camera
     relatedRolls.value = res.rolls || []
     isEditing.value = false
     currentView.value = 'detail'
     if (updateRoute) await router.push({ name: 'cameras', query: { camera: String(camera.id) } })
-    requestAnimationFrame(() => scrollContainer().scrollTo({ top: 0, behavior: 'auto' }))
   } catch (err) {
+    if (current !== request) return
     console.error('Failed to fetch camera detail:', err)
     visibleError.value = formatError(err, '读取相机详情失败')
   } finally {
-    isLoading.value = false
+    if (current === request) isLoading.value = false
   }
 }
 
@@ -253,19 +258,66 @@ async function handleDeleteCamera(id: number) {
 }
 
 async function backToGrid(updateRoute = true) {
+  ++request
+  isLoading.value = false
   currentView.value = 'grid'
   selectedCamera.value = null
+  addingItem.value = null
+  selectedItem.value = null
   relatedRolls.value = []
   isEditing.value = false
   if (updateRoute) await router.replace({ name: 'cameras' })
-  requestAnimationFrame(() => scrollContainer().scrollTo({ top: gridScroll.value, behavior: 'auto' }))
+}
+
+function viewItem(item: EquipmentItem) {
+  ++request
+  visibleError.value = ''
+  isLoading.value = false
+  selectedCamera.value = null
+  selectedItem.value = item
+  currentView.value = 'item'
+  if (route.query.camera) void router.replace({ name: 'cameras' })
+}
+
+async function chooseCategory(category: typeof activeCategory.value) {
+  if (addMenu.value) addMenu.value.open = false
+  activeCategory.value = category
+  if (showCameras.value && selectedCamera.value && currentView.value === 'detail') return
+  if (selectedItem.value && visibleItems.value.includes(selectedItem.value)) return
+  await backToGrid()
+  if (window.innerWidth < 960 || activeCategory.value !== category) return
+  if (showCameras.value && sortedCameras.value.length) await viewDetail(sortedCameras.value[0])
+  else if (visibleItems.value.length) viewItem(visibleItems.value[0])
+}
+
+function startAdd(category: 'camera' | EquipmentItem['category']) {
+  if (addMenu.value) addMenu.value.open = false
+  visibleError.value = ''
+  if (category === 'camera') openAddForm()
+  else {
+    ++request
+    isLoading.value = false
+    addingItem.value = category
+  }
+}
+
+async function refreshItems(id?: number) {
+  await fetchCameras()
+  addingItem.value = null
+  const item = equipmentItems.value.find(row => row.id === id)
+  if (item) viewItem(item)
+  else if (window.innerWidth >= 960 && visibleItems.value.length) viewItem(visibleItems.value[0])
+  else await backToGrid()
 }
 
 watch(() => route.query.camera, value => {
   const id = Number(value)
   if (Number.isInteger(id) && id > 0 && selectedCamera.value?.id !== id) {
     const camera = cameras.value.find(item => item.id === id)
-    if (camera) void viewDetail(camera, false)
+    if (camera) {
+      activeCategory.value = 'camera'
+      void viewDetail(camera, false)
+    }
   } else if (!value && currentView.value === 'detail') {
     void backToGrid(false)
   }
@@ -276,66 +328,63 @@ onMounted(async () => {
   const id = Number(route.query.camera)
   const camera = cameras.value.find(item => item.id === id)
   if (camera) await viewDetail(camera, false)
+  else if (window.innerWidth >= 960) await chooseCategory('all')
 })
 </script>
 
 <template>
-  <section ref="pageRoot" class="page">
-    <div v-if="visibleError" class="feedback-error" role="alert">{{ visibleError }}</div>
-    <div v-else-if="isLoading" class="feedback-info">正在读取相机数据…</div>
-    <div v-if="currentView === 'grid'" class="stack">
-      <PageHeader title="Equipment" subtitle="管理相机机身、镜头与其他器材" />
-
-      <div class="stats-grid">
-        <StatCard label="器材总数" :value="equipmentCount" />
-        <StatCard label="机身" :value="cameras.length" />
-        <StatCard label="镜头" :value="lensCount" />
-        <StatCard label="其他器材" :value="otherCount" />
-      </div>
-
-      <div class="category-tabs">
-        <button v-for="option in categoryOptions" :key="option.value" type="button" :class="{ active: activeCategory === option.value }" @click="activeCategory = option.value">{{ option.label }}</button>
-      </div>
-
-      <section v-if="activeCategory === 'all' || activeCategory === 'camera'" class="equipment-section">
-        <h2>机身</h2>
-        <div class="cards-grid">
-          <div v-if="sortedCameras.length === 0" class="equipment-empty">暂无器材</div>
-          <button
-            type="button"
-            v-for="camera in sortedCameras"
-            :key="camera.id"
-            class="camera-card"
-            @click="viewDetail(camera)"
-          >
-            <span class="camera-kind">{{ camera.cameraType === 'digital' ? '数码机身' : '胶片机身' }}</span>
-            <div class="camera-main">
-              <small>{{ camera.brand }}</small>
-              <h2 :title="`${camera.brand} ${camera.model}`">{{ camera.model }}</h2>
+  <section class="workspace" :class="{ listing: currentView === 'grid' && !addingItem }">
+    <aside class="rail" :inert="isBusy || isEditing || !!addingItem || currentView === 'add'">
+      <div class="rail-head">
+        <header class="row">
+          <h1>器材</h1><small class="grow">{{ categoryCount }}<template v-if="activeCategory !== 'all'"> / {{ equipmentCount }}</template></small>
+          <details v-if="activeCategory === 'all'" ref="addMenu" class="add-menu"
+            @focusout="!($event.currentTarget as Element).contains($event.relatedTarget as Node) && addMenu && (addMenu.open = false)"
+            @keydown.esc="addMenu && (addMenu.open = false)">
+            <summary class="primary-btn">＋ 添加　⌄</summary>
+            <div>
+              <button @click="startAdd('camera')">添加机身</button>
+              <button @click="startAdd('lens')">添加镜头</button>
+              <button @click="startAdd('other')">添加其他器材</button>
             </div>
-            <div class="camera-footer">
-              <span>{{ camera.cameraType === 'digital' ? camera.sensorFormat : (camera.format || '135') }}</span>
-              <span v-if="camera.cameraType === 'digital'" :title="`已归档 ${albumCounts.get(camera.id) || 0} 个相册`">归档 {{ albumCounts.get(camera.id) || 0 }} 册</span>
-              <span v-else>已拍摄{{ rollCount(camera.id) }}卷</span>
-              <span>{{ camera.status === 'active' ? '在用' : '闲置' }}</span>
-            </div>
+          </details>
+          <button v-else class="primary-btn" @click="startAdd(activeCategory)">
+            ＋ 添加{{ activeCategory === 'camera' ? '机身' : activeCategory === 'lens' ? '镜头' : '其他器材' }}
           </button>
-
-          <button type="button" class="add-card" @click="openAddForm">
-            <span class="plus-mark">+</span>
-            <span>添加机身</span>
-          </button>
+        </header>
+        <div class="toolbar">
+          <button v-for="option in categoryOptions" :key="option.value" :aria-pressed="activeCategory === option.value"
+            :class="{ active: activeCategory === option.value }" @click="chooseCategory(option.value)">{{ option.label }}</button>
         </div>
-      </section>
-      <EquipmentItems
-        v-if="activeCategory !== 'camera'"
-        :items="equipmentItems"
-        :category="activeCategory === 'all' ? 'all' : activeCategory"
-        @refresh="fetchCameras"
-        @error="visibleError = $event"
-      />
-    </div>
-
+      </div>
+      <div :key="activeCategory" class="rail-body">
+        <template v-if="showCameras">
+          <button v-for="camera in sortedCameras" :key="camera.id" class="entry" :aria-current="camera.id === selectedCamera?.id" @click="viewDetail(camera)">
+            <div class="grow">
+              <strong class="ellipsis">{{ camera.brand }} {{ camera.model }}</strong>
+              <small>{{ camera.cameraType === 'digital' ? '数码机身 · ' + (albumCounts.get(camera.id) || 0) + ' 册' : '胶片机身 · ' + rollCount(camera.id) + ' 卷' }}</small>
+            </div>
+            <small>{{ camera.status === 'active' ? '在用' : '闲置' }}</small>
+          </button>
+        </template>
+        <button v-for="item in visibleItems" :key="item.category + item.id" class="entry" :aria-current="item.id === selectedItem?.id" @click="viewItem(item)">
+          <div class="grow">
+            <strong class="ellipsis">{{ item.brand }} {{ item.model }}</strong>
+            <small class="ellipsis">{{ item.category === 'lens' ? '镜头 · ' + (item.mount || '未记录卡口') : item.subtype || '其他器材' }}</small>
+          </div>
+          <small>{{ item.status === 'active' ? '在用' : '闲置' }}</small>
+        </button>
+        <div v-if="!categoryCount && !isLoading" class="empty-state">暂无器材</div>
+        <div v-if="visibleError && currentView === 'grid'" class="compact feedback-error">{{ visibleError }}</div>
+      </div>
+    </aside>
+    <div class="desk" :key="activeCategory + currentView + (selectedCamera?.id || selectedItem?.id)">
+      <div v-if="visibleError" class="feedback-error" role="alert">{{ visibleError }}</div>
+      <div v-if="isLoading" class="muted">读取中…</div>
+      <button v-if="currentView !== 'add' && !isEditing && !addingItem" class="compact secondary-btn" @click="backToGrid()">☰ 器材</button>
+      <EquipmentItems v-if="addingItem || (currentView === 'item' && selectedItem)" :key="addingItem || selectedItem?.id"
+        v-model:editing="isEditing" v-model:busy="isBusy" :viewing="addingItem ? null : selectedItem" :adding="addingItem"
+        @refresh="refreshItems" @cancel="addingItem = null"/>
     <div v-else-if="currentView === 'add'" class="stack">
       <PageHeader title="新增相机机身" show-back @back="backToGrid()" />
 
@@ -376,18 +425,18 @@ onMounted(async () => {
     </div>
 
     <div v-else-if="currentView === 'detail' && selectedCamera" class="stack">
-      <PageHeader title="机身详情" show-back @back="backToGrid()">
-        <div class="actions">
-          <button v-if="!isEditing" class="secondary-btn" @click="startEditing">编辑</button>
-          <button v-if="!isEditing" class="danger-btn" :disabled="isBusy" @click="handleDeleteCamera(selectedCamera.id)">删除</button>
-        </div>
-      </PageHeader>
 
+      <header class="row wrap">
+        <h1 class="grow">{{ selectedCamera.brand }} {{ selectedCamera.model }}</h1>
+        <template v-if="!isEditing">
+          <button class="secondary-btn" @click="startEditing">编辑</button>
+          <button class="danger-btn" :disabled="isBusy" @click="handleDeleteCamera(selectedCamera.id)">删除</button>
+          <RouterLink class="primary-btn" :to="{name: selectedCamera.cameraType === 'film' ? 'rolls' : 'albums', query: {new: selectedCamera.id}}">
+            ＋ {{ selectedCamera.cameraType === 'film' ? '新建卷' : '新建相册' }}
+          </RouterLink>
+        </template>
+      </header>
       <div v-if="!isEditing" class="detail-panel">
-        <div class="camera-title">
-          <span>{{ selectedCamera.brand }}</span>
-          <h2>{{ selectedCamera.model }}</h2>
-        </div>
         <div class="detail-grid">
           <span>状态</span><strong>{{ selectedCamera.status === 'active' ? '在用' : '闲置' }}</strong>
           <span>相机类型</span><strong>{{ selectedCamera.cameraType === 'digital' ? '数码相机' : '胶片相机' }}</strong>
@@ -440,170 +489,53 @@ onMounted(async () => {
         </div>
       </div>
 
-      <section v-if="selectedCamera.cameraType === 'film'" class="related-section">
-        <div class="section-title">胶卷拍摄卷</div>
-        <div v-if="relatedRolls.length === 0" class="empty-state">暂无拍摄记录。</div>
-        <button
-          v-for="roll in relatedRolls"
-          v-else
-          :key="roll.id"
-          class="related-roll"
-          @click="emit('jump-to-roll', roll.id)"
-        >
-          <span class="related-title">第 {{ roll.rollIndex }} 卷 · {{ filmDisplayName(roll.filmBrand, roll.filmName) }}</span>
-          <span class="related-meta">{{ roll.shotMonth || '未记录日期' }} · {{ roll.city || '未记录地点' }}</span>
-        </button>
-      </section>
-      <section v-if="selectedCamera.cameraType === 'digital'" class="related-section">
-        <div class="section-title">数码相册</div>
-        <div v-if="cameraAlbums.length === 0" class="empty-state">暂无数码相册。</div>
-        <button v-for="album in cameraAlbums" v-else :key="album.id" class="related-roll" @click="emit('jump-to-album', album.id)">
-          <span class="related-title">{{ album.title }}</span>
-          <span class="related-meta">{{ album.shotDate || '未记录日期' }} · {{ album.photoCount }} 张照片</span>
-        </button>
-      </section>
+
+      <template v-if="!isEditing">
+        <h2>{{ selectedCamera.cameraType === 'film' ? '关联拍摄卷' : '关联数码相册' }}</h2>
+        <div v-if="selectedCamera.cameraType === 'film'" class="related">
+          <small v-if="!relatedRolls.length">暂无拍摄记录</small>
+          <button v-for="roll in relatedRolls" :key="roll.id" @click="emit('jump-to-roll', roll.id)">
+            <RollCover :roll-id="roll.id" :has-cover="!!allRolls.find(r => r.id === roll.id)?.coverPath" :alt="roll.city || roll.filmName" />
+            <strong><span class="number">{{ String(roll.rollIndex).padStart(3, '0') }}</span> {{ filmDisplayName(roll.filmBrand, roll.filmName) }}</strong>
+            <small>{{ roll.shotMonth || '未记录月份' }} · {{ roll.city || '未记录地点' }}</small>
+          </button>
+        </div>
+        <div v-else class="related">
+          <small v-if="!cameraAlbums.length">暂无数码相册</small>
+          <button v-for="album in cameraAlbums" :key="album.id" @click="emit('jump-to-album', album.id)">
+            <DigitalAlbumCover :photo-id="album.coverPhotoId" :version="album.coverVersion" />
+            <strong>{{ album.title }}</strong>
+            <small>{{ album.shotDate || '未记录日期' }} · {{ album.photoCount }} 张照片</small>
+          </button>
+        </div>
+      </template>
+    </div>
+    <div v-else class="empty-state">选择或添加器材</div>
     </div>
   </section>
 </template>
-
 <style scoped>
-.stack {
-  gap: 18px;
-}
-
-h2 {
-  font-size: 22px;
-  line-height: 1.2;
-}
-
-.cards-grid {
+.toolbar { margin-top: 18px; gap: 9px; justify-content: space-between; }
+.add-menu { position: relative; }
+.add-menu summary { list-style: none; }
+.add-menu div {
+  z-index: 4;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 16px;
-  min-width: 0;
+  min-width: 140px;
+  padding: 5px;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 6px;
+  background: var(--app-surface);
 }
-.equipment-section { display: grid; gap: 12px; min-width: 0; }
-.equipment-section > h2 { margin: 0; font-size: 16px; }
-
-.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.category-tabs { display: flex; gap: 5px; border: 1px solid #2a3340; border-radius: 9px; background: #11161d; padding: 4px; width: fit-content; }
-.category-tabs button { border: 0; border-radius: 6px; background: transparent; color: #909cac; padding: 8px 13px; cursor: pointer; }
-.category-tabs button.active { background: #283140; color: #f8fafc; }
-
-.camera-card,
-.add-card,
-.form-panel,
-.detail-panel,
-.related-section {
-  min-width: 0;
-  background: #151922;
-  border: 1px solid #262c38;
-  border-radius: 8px;
-}
-
-@media (max-width: 760px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-.camera-card,
-.add-card {
-  height: 170px;
-  padding: 18px;
-  color: inherit;
-  cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
-}
-
-.camera-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  text-align: left;
-}
-
-.camera-card:hover,
-.add-card:hover {
-  border-color: #4b5563;
-  background: #1a202b;
-  transform: translateY(-2px);
-}
-
-.camera-main {
-  min-width: 0;
-  width: 100%;
-  display: grid;
-  flex: 1;
-  place-items: center;
-  text-align: center;
-}
-
-.camera-kind { width: fit-content; border: 1px solid #394353; border-radius: 999px; padding: 4px 8px; color: #9da9b9; font-size: 11px; }
-.camera-main small { color: #909cac; }
-
-.camera-main h2 {
-  width: 100%;
-  display: -webkit-box;
-  max-height: 2.4em;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.add-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-style: dashed; background: rgba(21, 25, 34, .52); }
-.plus-mark { font-size: 28px; line-height: 1; }
-.equipment-empty { min-height: 170px; display: grid; place-items: center; border: 1px dashed #303846; border-radius: 8px; color: #8f9bad; }
-
-.camera-footer {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 5px;
-  min-width: 0;
-}
-
-.camera-footer span {
-  min-width: 0;
-  white-space: nowrap;
-  border-radius: 999px;
-  background: #202737;
-  color: #cbd5e1;
-  padding: 4px 6px;
-  font-size: 11px;
-}
-
-.form-panel,
-.detail-panel,
-.related-section {
-  padding: 16px;
-}
-
-.primary-btn,
-.secondary-btn,
-.danger-btn {
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-
-.danger-btn {
-  background: #271a1d;
-  border-color: #5f2a33;
-  color: #fca5a5;
-}
-
-.danger-btn:hover {
-  background: #351f25;
-}
-
-.camera-title span {
-  display: block;
-  margin-bottom: 6px;
-  color: #9ca3af;
-}
-
-.detail-grid {
-  grid-template-columns: 110px minmax(0, 1fr);
-}
-
-.section-title {
-  margin-bottom: 12px;
-}
+.add-menu button { padding: 9px 12px; text-align: left; }
+.entry strong { margin-bottom: 4px; }
+.desk h1 { overflow-wrap: anywhere; }
+.detail-grid { grid-template-columns: auto 1fr auto 1fr; margin: 0; }
+.related { display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); gap: 18px; }
+.related button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.related strong { display: block; margin: 8px 0 4px; font-size: 16px; }
+.related .cover, .related .roll-cover { height: 144px; border-radius: 3px; }
 </style>

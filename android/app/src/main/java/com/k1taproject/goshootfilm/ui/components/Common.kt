@@ -39,7 +39,7 @@ import com.k1taproject.goshootfilm.data.SyncProgress
 import com.k1taproject.goshootfilm.ui.GsfBorder
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurface
 import com.k1taproject.goshootfilm.ui.GsfText
 import java.io.File
@@ -81,7 +81,7 @@ fun GsfCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(6.dp)
     val base = modifier
         .clip(shape)
         .background(GsfSurface)
@@ -96,12 +96,12 @@ fun GsfCard(
 }
 
 @Composable
-fun StatusChip(text: String, accent: Color = GsfPurple) {
+fun StatusChip(text: String, accent: Color = GsfAmber) {
     Surface(
         color = accent.copy(alpha = 0.12f),
         contentColor = accent,
-        shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
+        shape = RoundedCornerShape(4.dp),
+        modifier = Modifier.border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(4.dp)),
     ) {
         Text(
             text = text,
@@ -133,7 +133,7 @@ fun LocalThumbnail(
     var decodeFailed by remember(path) { mutableStateOf(false) }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(3.dp))
             .background(GsfBorder.copy(alpha = 0.35f)),
         contentAlignment = Alignment.Center,
     ) {

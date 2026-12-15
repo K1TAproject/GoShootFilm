@@ -7,6 +7,20 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import com.k1taproject.goshootfilm.GsfViewModel
+import com.k1taproject.goshootfilm.data.EntityRecord
+import com.k1taproject.goshootfilm.data.obj
+import com.k1taproject.goshootfilm.data.text
+import com.k1taproject.goshootfilm.ui.GsfAmber
+import com.k1taproject.goshootfilm.ui.components.ThumbnailFor
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +69,11 @@ import java.io.File
 @Composable
 fun PhotoViewerDialog(
     file: File,
+    vm: GsfViewModel,
+    photos: List<EntityRecord>,
+    selectedId: String,
+    loading: Boolean,
+    onSelect: (EntityRecord) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -62,8 +81,8 @@ fun PhotoViewerDialog(
     var showActions by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf(false) }
-    var scale by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(file) { mutableStateOf(1f) }
+    var offset by remember(file) { mutableStateOf(Offset.Zero) }
 
     fun saveToGallery() {
         if (saving) return
@@ -117,8 +136,10 @@ fun PhotoViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(Color.Black)
+                .systemBarsPadding(),
         ) {
+            val index = photos.indexOfFirst { it.syncId == selectedId }
             AsyncImage(
                 model = file,
                 contentDescription = "调色原图",
@@ -152,7 +173,7 @@ fun PhotoViewerDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "调色原图",
+                    text = "调色原图   ${index + 1} / ${photos.size}",
                     color = GsfText,
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -163,15 +184,29 @@ fun PhotoViewerDialog(
                     TextButton(onClick = onDismiss) { Text("关闭", color = GsfText) }
                 }
             }
-            Text(
-                text = "长按图片保存或分享",
-                color = GsfMuted,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            if (scale == 1f && !saving) {
+                val strip = rememberLazyListState()
+                LaunchedEffect(index) { strip.scrollToItem((index - 2).coerceAtLeast(0)) }
+                LazyRow(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.7f)).padding(8.dp),
+                    state = strip,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(photos, key = { it.syncId }) { item ->
+                        val active = item.syncId == selectedId
+                        val data = item.obj()
+                        Column(Modifier.border(1.dp, if (active) GsfAmber else Color.Transparent)
+                            .clickable(enabled = !active && !loading) { onSelect(item) }.padding(3.dp)) {
+                            ThumbnailFor(vm, item.entityType, item.syncId, Modifier.size(58.dp, 42.dp))
+                            Text(data.text("frameNumber").ifBlank { data.text("pairingKey").takeLast(8) },
+                                color = if (active) GsfAmber else GsfMuted,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center), color = GsfAmber)
             if (saving) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),

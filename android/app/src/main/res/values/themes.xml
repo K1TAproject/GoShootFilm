@@ -2,10 +2,10 @@
 <resources>
     <style name="Theme.GSFMobile" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#080B10</item>
-        <item name="android:colorAccent">#9B87F5</item>
-        <item name="android:navigationBarColor">#080B10</item>
-        <item name="android:statusBarColor">#080B10</item>
+        <item name="android:windowBackground">#17181A</item>
+        <item name="android:colorAccent">#FFC356</item>
+        <item name="android:navigationBarColor">#17181A</item>
+        <item name="android:statusBarColor">#17181A</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

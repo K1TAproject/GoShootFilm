@@ -200,9 +200,9 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: minmax(120px, 0.8fr) minmax(170px, 1.2fr);
   overflow: hidden;
-  border: 1px solid #343d4c;
+  border: 1px solid var(--app-border);
   border-radius: 10px;
-  background: #151a23;
+  background: var(--app-surface);
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.32);
 }
 
@@ -228,8 +228,8 @@ onUnmounted(() => {
 }
 
 .group-list {
-  border-right: 1px solid #2a313d;
-  background: #11161e;
+  border-right: 1px solid var(--app-border);
+  background: var(--app-bg);
 }
 
 .group-list button,
@@ -250,20 +250,20 @@ onUnmounted(() => {
 .group-list button:focus-visible,
 .item-list button:hover,
 .item-list button:focus-visible {
-  background: #202735;
+  background: var(--app-surface-hover);
   color: #f1f5f9;
   outline: none;
 }
 
 .group-list button.selected,
 .item-list button.selected {
-  background: rgba(139, 92, 246, 0.16);
-  color: #ddd6fe;
+  background: var(--selection);
+  color: var(--accent);
 }
 
 .item-heading {
   padding: 6px 9px 8px;
-  color: #7f8da0;
+  color: var(--app-text-muted);
   font-size: 11px;
 }
 

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -54,11 +56,10 @@ import com.k1taproject.goshootfilm.ui.GsfBorder
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfDanger
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurface
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.EmptyState
-import com.k1taproject.goshootfilm.ui.components.GsfCard
 import com.k1taproject.goshootfilm.ui.components.InfoLine
 import com.k1taproject.goshootfilm.ui.components.ScreenHeader
 import com.k1taproject.goshootfilm.ui.components.ThumbnailFor
@@ -73,6 +74,7 @@ fun CollectionDetailScreen(
     onBack: () -> Unit,
 ) {
     var parent by remember { mutableStateOf<EntityRecord?>(null) }
+    var viewerId by remember { mutableStateOf("") }
     var viewerFile by remember { mutableStateOf<File?>(null) }
     var downloadingPhotoId by remember { mutableStateOf<String?>(null) }
     var downloadedBytes by remember { mutableStateOf(0L) }
@@ -95,6 +97,59 @@ fun CollectionDetailScreen(
         }
     }
 
+    fun openPhoto(photo: EntityRecord) {
+        if (downloadingPhotoId != null) return
+        downloadingPhotoId = photo.syncId
+        scope.launch {
+            try {
+                val asset = vm.editOriginal(photo.entityType, photo.syncId)
+                if (asset == null || !asset.available) {
+                    Toast.makeText(
+                        context,
+                        "该照片暂无调色图",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@launch
+                }
+                val local = vm.localEditFile(asset.id)
+                if (local != null) {
+                    viewerId = photo.syncId
+                    viewerFile = local
+                } else if (settings.serverUrl.isBlank()) {
+                    Toast.makeText(
+                        context,
+                        "调色图尚未下载到本机，连接电脑后可下载",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    downloadedBytes = 0
+                    totalBytes = asset.byteSize ?: 0
+                    try {
+                        val wasOpen = viewerFile != null
+                        val downloaded = vm.downloadEditOriginal(asset.id) { done, total ->
+                            downloadedBytes = done
+                            totalBytes = total
+                        }
+                        if (!wasOpen || viewerFile != null) {
+                            viewerFile = downloaded
+                            viewerId = photo.syncId
+                        }
+                    } catch (error: Exception) {
+                        Toast.makeText(
+                            context,
+                            error.message ?: "调色图下载失败",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            } finally {
+                downloadingPhotoId = null
+            }
+        }
+    }
+
+    val editCount = remember(photos) { photos.count { it.obj().bool("editAvailable") } }
+
     LaunchedEffect(kind, syncId) {
         parent = vm.entity(kind, syncId)
     }
@@ -104,48 +159,11 @@ fun CollectionDetailScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        TextButton(onClick = onBack) { Text("返回", color = GsfMuted) }
-        val data = parent?.obj()
-        ScreenHeader(
-            title = when (kind) {
-                "roll" -> data?.text("filmInfo").orEmpty().ifBlank { "Roll" }
-                else -> data?.text("title").orEmpty().ifBlank { "Album" }
-            },
-            subtitle = when (kind) {
-                "roll" -> listOf(data?.text("cameraInfo"), data?.text("shotMonth"), data?.text("city"))
-                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-                else -> listOf(
-                    listOf(data?.text("cameraBrand"), data?.text("cameraModel"))
-                        .filterNotNull().filter { it.isNotBlank() }.joinToString(" "),
-                    data?.text("city"),
-                ).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-            },
-        )
-        Spacer(Modifier.height(10.dp))
-        GsfCard(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                InfoLine(
-                    "照片",
-                    "${data?.int("photoCount") ?: photos.size} 张",
-                )
-                if (kind == "roll") {
-                    InfoLine("胶卷类型", data?.text("filmType").orEmpty().ifBlank { "未记录" })
-                    InfoLine("扫描仪", data?.text("scanner").orEmpty().ifBlank { "未记录" })
-                } else {
-                    InfoLine("调色图", "${data?.int("editCount") ?: 0} 张")
-                }
-                data?.optionalText("note")?.let { InfoLine("备注", it) }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ 返回", color = GsfMuted) }
+            Spacer(Modifier.weight(1f))
+            Text("${photos.size} 张 · $editCount 张调色", color = GsfMuted)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "点击照片查看正式调色原图",
-            color = GsfMuted,
-            style = MaterialTheme.typography.labelSmall,
-        )
-        Spacer(Modifier.height(6.dp))
-        PhotoCacheLegend()
-        Spacer(Modifier.height(8.dp))
         if (downloadingPhotoId != null) {
             Text("正在下载调色图…", color = GsfCyan, style = MaterialTheme.typography.labelSmall)
             if (totalBytes > 0) {
@@ -161,59 +179,25 @@ fun CollectionDetailScreen(
             Spacer(Modifier.height(8.dp))
         }
         if (photos.isEmpty()) {
-            EmptyState("这个集合还没有照片")
+            CollectionInfo(vm, parent, kind)
+            EmptyState("还没有照片")
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Adaptive(100.dp),
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CollectionInfo(vm, parent, kind)
+                }
                 items(photos, key = { it.syncId }) { photo ->
                     PhotoGridCard(
                         vm = vm,
                         photo = photo,
                         enabled = downloadingPhotoId == null,
                         onClick = {
-                            scope.launch {
-                                val asset = vm.editOriginal(photo.entityType, photo.syncId)
-                                if (asset == null || !asset.available) {
-                                    Toast.makeText(
-                                        context,
-                                        "该照片暂无调色图",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                    return@launch
-                                }
-                                val local = asset?.let { vm.localEditFile(it.id) }
-                                if (local != null) {
-                                    viewerFile = local
-                                } else if (settings.serverUrl.isBlank()) {
-                                    Toast.makeText(
-                                        context,
-                                        "调色图尚未下载到本机，连接电脑后可下载",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    downloadingPhotoId = photo.syncId
-                                    downloadedBytes = 0
-                                    totalBytes = asset.byteSize ?: 0
-                                    try {
-                                        viewerFile = vm.downloadEditOriginal(asset.id) { done, total ->
-                                            downloadedBytes = done
-                                            totalBytes = total
-                                        }
-                                    } catch (error: Exception) {
-                                        Toast.makeText(
-                                            context,
-                                            error.message ?: "调色图下载失败",
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    } finally {
-                                        downloadingPhotoId = null
-                                    }
-                                }
-                            }
+                            openPhoto(photo)
                         },
                     )
                 }
@@ -224,8 +208,47 @@ fun CollectionDetailScreen(
     viewerFile?.let { file ->
         PhotoViewerDialog(
             file = file,
-            onDismiss = { viewerFile = null },
+            vm = vm,
+            photos = photos,
+            selectedId = viewerId,
+            loading = downloadingPhotoId != null,
+            onSelect = ::openPhoto,
+            onDismiss = { viewerFile = null; viewerId = "" },
         )
+    }
+}
+
+@Composable
+private fun CollectionInfo(vm: GsfViewModel, parent: EntityRecord?, kind: String) {
+    val data = parent?.obj() ?: return
+    val film = kind == "roll"
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (film) {
+                val entry = vm.filmCatalog.entries.find {
+                    it.brand == data.text("filmBrand") && it.name == data.text("filmName")
+                }
+                if (entry != null) {
+                    StockImage(entry, Modifier.size(96.dp, 75.dp))
+                    Spacer(Modifier.size(12.dp))
+                }
+            }
+            ScreenHeader(
+                title = if (film) data.text("filmInfo") else data.text("title"),
+                subtitle = (if (film) listOf("第 ${data.int("index")} 卷", data.text("cameraInfo"), data.text("shotMonth"), data.text("city"))
+                    else listOf(data.text("cameraBrand"), data.text("cameraModel"), data.text("city")))
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (film) {
+            Text(listOf(data.text("filmType"), data.text("scanner")).filter { it.isNotBlank() }.joinToString(" · "),
+                color = GsfMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        data.optionalText("note")?.let { InfoLine("备注", it) }
+        Spacer(Modifier.height(12.dp))
+        PhotoCacheLegend()
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -238,7 +261,7 @@ private fun PhotoCacheLegend() {
     ) {
         CacheLegendItem("已缓存调色图", GsfCyan)
         CacheLegendItem("调色图未缓存", GsfDanger)
-        CacheLegendItem("无调色图", GsfPurple)
+        CacheLegendItem("无调色图", GsfAmber)
     }
 }
 
@@ -251,7 +274,7 @@ private fun CacheLegendItem(label: String, color: Color) {
         Box(
             modifier = Modifier
                 .height(8.dp)
-                .aspectRatio(1f)
+                .aspectRatio(1.32f)
                 .clip(RoundedCornerShape(2.dp))
                 .background(color),
         )
@@ -276,20 +299,20 @@ private fun PhotoGridCard(
         vm.editCacheStatus(photo.entityType, photo.syncId, hasEdit)
     }.collectAsStateWithLifecycle(initialValue = EditCacheStatus.Checking)
     val label = if (photo.entityType == "film_photo") {
-        data.text("displayName").ifBlank { "Frame" }
+        data.int("frameNumber")?.toString()?.padStart(2, '0') ?: data.text("displayName").ifBlank { "—" }
     } else {
         data.text("pairingKey").ifBlank { "Photo" }
     }
     val borderColor = when (status) {
         EditCacheStatus.Cached -> GsfCyan.copy(alpha = 0.58f)
         EditCacheStatus.NotCached -> GsfDanger.copy(alpha = 0.58f)
-        EditCacheStatus.NoEdit -> GsfPurple.copy(alpha = 0.52f)
+        EditCacheStatus.NoEdit -> GsfAmber.copy(alpha = 0.52f)
         EditCacheStatus.Checking -> GsfBorder.copy(alpha = 0.8f)
     }
     val highlightColor = when (status) {
         EditCacheStatus.Cached -> GsfCyan.copy(alpha = 0.035f)
         EditCacheStatus.NotCached -> GsfDanger.copy(alpha = 0.035f)
-        EditCacheStatus.NoEdit -> GsfPurple.copy(alpha = 0.025f)
+        EditCacheStatus.NoEdit -> GsfAmber.copy(alpha = 0.025f)
         EditCacheStatus.Checking -> Color.Transparent
     }
     val statusDescription = when (status) {
@@ -298,7 +321,7 @@ private fun PhotoGridCard(
         EditCacheStatus.NoEdit -> "无调色图"
         EditCacheStatus.Checking -> "正在确认调色图缓存状态"
     }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(3.dp)
 
     Column(
         modifier = Modifier
@@ -317,7 +340,7 @@ private fun PhotoGridCard(
             syncId = photo.syncId,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
+                .aspectRatio(1.32f),
         )
         Text(
             text = label,

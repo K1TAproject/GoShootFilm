@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -17,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -29,7 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.k1taproject.goshootfilm.ui.GsfBg
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurface
 import com.k1taproject.goshootfilm.ui.GsfTheme
 import com.k1taproject.goshootfilm.ui.components.ScreenHeader
@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.parseColor("#080B10")
-        window.navigationBarColor = android.graphics.Color.parseColor("#080B10")
+        window.statusBarColor = android.graphics.Color.parseColor("#17181A")
+        window.navigationBarColor = android.graphics.Color.parseColor("#17181A")
         setContent {
             GsfTheme {
                 Box(Modifier.fillMaxSize().background(GsfBg)) {
@@ -65,14 +65,14 @@ fun GsfApp(vm: GsfViewModel = viewModel()) {
     MainScaffold(vm)
 }
 
-private data class Tab(val route: String, val label: String)
+private data class Tab(val route: String, val label: String, val icon: Int)
 
 private val tabs = listOf(
-    Tab("home", "Home"),
-    Tab("equipment", "Equipment"),
-    Tab("films", "Films"),
-    Tab("rolls", "Rolls"),
-    Tab("albums", "Albums"),
+    Tab("rolls", "拍摄卷", R.drawable.ic_film),
+    Tab("albums", "数码相册", R.drawable.ic_albums),
+    Tab("films", "胶卷型号", R.drawable.ic_stock),
+    Tab("equipment", "器材", R.drawable.ic_camera),
+    Tab("settings", "设置", R.drawable.ic_settings),
 )
 
 @Composable
@@ -101,17 +101,17 @@ private fun MainScaffold(vm: GsfViewModel) {
                                 }
                             },
                             icon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (selected) 8.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) GsfPurple else GsfMuted.copy(alpha = 0.5f)),
+                                Icon(
+                                    painterResource(tab.icon),
+                                    contentDescription = null,
+                                    tint = if (selected) GsfAmber else GsfMuted,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             },
                             label = {
                                 Text(
                                     text = tab.label,
-                                    color = if (selected) GsfPurple else GsfMuted,
+                                    color = if (selected) GsfAmber else GsfMuted,
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -125,7 +125,7 @@ private fun MainScaffold(vm: GsfViewModel) {
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = "home",
+            startDestination = "rolls",
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -133,6 +133,7 @@ private fun MainScaffold(vm: GsfViewModel) {
             composable("home") {
                 HomeScreen(
                     vm = vm,
+                    onBack = { navController.popBackStack() },
                     onSettings = { navController.navigate("settings") },
                     onRoll = { navController.navigate("roll/$it") },
                     onAlbum = { navController.navigate("album/$it") },
@@ -151,7 +152,12 @@ private fun MainScaffold(vm: GsfViewModel) {
                 }
             }
             composable("rolls") {
-                RollsScreen(vm) { navController.navigate("roll/$it") }
+                RollsScreen(
+                    vm = vm,
+                    onHome = { navController.navigate("home") },
+                    onPair = { navController.navigate("pair") },
+                    onRoll = { navController.navigate("roll/$it") },
+                )
             }
             composable("albums") {
                 AlbumsScreen(vm) { navController.navigate("album/$it") }

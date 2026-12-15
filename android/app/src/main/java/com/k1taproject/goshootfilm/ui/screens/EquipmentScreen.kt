@@ -38,7 +38,7 @@ import com.k1taproject.goshootfilm.data.text
 import com.k1taproject.goshootfilm.ui.GsfBorder
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurfaceRaised
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.EmptyState
@@ -98,7 +98,7 @@ fun EquipmentScreen(
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
-        ScreenHeader("Equipment", "相机机身、镜头与其他器材")
+        ScreenHeader("器材")
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EquipmentFilter.entries.forEach { entry ->
@@ -145,8 +145,8 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) GsfPurple.copy(alpha = 0.18f) else GsfSurfaceRaised,
-        contentColor = if (selected) GsfPurple else GsfMuted,
+        color = if (selected) GsfAmber.copy(alpha = 0.18f) else GsfSurfaceRaised,
+        contentColor = if (selected) GsfAmber else GsfMuted,
         modifier = Modifier.then(
             if (selected) Modifier.background(Color.Transparent, RoundedCornerShape(999.dp))
             else Modifier,
@@ -171,7 +171,7 @@ private fun EquipmentCard(
 ) {
     val data = record.obj()
     val isCamera = type == "camera"
-    val accent = if (isCamera) GsfPurple else GsfCyan
+    val accent = if (isCamera) GsfAmber else GsfCyan
     GsfCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

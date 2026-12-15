@@ -40,7 +40,7 @@ import com.k1taproject.goshootfilm.data.text
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfDanger
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfSurfaceRaised
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.EmptyState
@@ -56,6 +56,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     vm: GsfViewModel,
+    onBack: () -> Unit,
     onSettings: () -> Unit,
     onRoll: (String) -> Unit,
     onAlbum: (String) -> Unit,
@@ -82,12 +83,12 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
+        TextButton(onClick = onBack) { Text("返回", color = GsfMuted) }
         ScreenHeader(
-            title = "Home",
-            subtitle = "桌面端的只读镜像",
+            title = "概览",
             action = {
                 TextButton(onClick = onSettings) {
-                    Text("Settings", color = GsfMuted)
+                    Text("设置", color = GsfMuted)
                 }
             },
         )
@@ -163,10 +164,10 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatBox("Rolls", counts["roll"] ?: 0, Modifier.weight(1f)) {
+            StatBox("拍摄卷", counts["roll"] ?: 0, Modifier.weight(1f)) {
                 onOpenTab("rolls")
             }
-            StatBox("Albums", counts["digital_album"] ?: 0, Modifier.weight(1f)) {
+            StatBox("数码相册", counts["digital_album"] ?: 0, Modifier.weight(1f)) {
                 onOpenTab("albums")
             }
         }
@@ -186,8 +187,8 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionLabel("最近的 Rolls")
-            TextButton(onClick = { onOpenTab("rolls") }) { Text("全部", color = GsfPurple) }
+            SectionLabel("最近拍摄卷")
+            TextButton(onClick = { onOpenTab("rolls") }) { Text("全部", color = GsfAmber) }
         }
         if (rolls.isEmpty()) {
             EmptyState("还没有同步任何 Roll")
@@ -204,8 +205,8 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionLabel("最近的 Albums")
-            TextButton(onClick = { onOpenTab("albums") }) { Text("全部", color = GsfPurple) }
+            SectionLabel("最近数码相册")
+            TextButton(onClick = { onOpenTab("albums") }) { Text("全部", color = GsfAmber) }
         }
         if (albums.isEmpty()) {
             EmptyState("还没有同步任何 Album")

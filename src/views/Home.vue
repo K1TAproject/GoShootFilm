@@ -32,42 +32,16 @@ onMounted(fetchDashboard)
 
 <template>
   <section class="home-page">
-    <PageHeader
-      title="Photo Archive"
-      subtitle="管理器材、胶卷与数码影像"
-    />
+    <PageHeader title="概览" />
 
     <div v-if="visibleError" class="feedback-error" role="alert">{{ visibleError }}</div>
     <div v-else-if="isLoading" class="feedback-info">正在汇总档案…</div>
 
-    <div class="feature-grid">
-      <RouterLink class="feature-card cameras-feature" to="/cameras">
-        <span>器材档案</span>
-        <strong>Equipment</strong>
-        <small>管理机身、镜头与其他器材 →</small>
-      </RouterLink>
-      <RouterLink class="feature-card films-feature" to="/films">
-        <span>胶卷资料</span>
-        <strong>Films</strong>
-        <small>整理胶卷型号和拍摄状态 →</small>
-      </RouterLink>
-      <RouterLink class="feature-card rolls-feature" to="/rolls">
-        <span>拍摄记录</span>
-        <strong>Rolls</strong>
-        <small>浏览胶卷与照片 →</small>
-      </RouterLink>
-      <RouterLink class="feature-card albums-feature" to="/albums">
-        <span>数码影像</span>
-        <strong>Albums</strong>
-        <small>整理数码原图与调色图 →</small>
-      </RouterLink>
-    </div>
-
     <template v-if="stats">
       <div class="stats-grid">
-        <StatCard label="器材总数" :value="stats.equipmentCount" hint="机身、镜头与其他器材" />
-        <StatCard label="已拍摄卷数" :value="stats.rollCount" hint="全部 Rolls" />
-        <StatCard label="数码相册" :value="stats.digitalAlbumCount" hint="用户创建的相册" />
+        <RouterLink to="/cameras"><StatCard label="器材总数" :value="stats.equipmentCount" hint="机身、镜头与其他器材" /></RouterLink>
+        <RouterLink to="/rolls"><StatCard label="已拍摄卷数" :value="stats.rollCount" hint="全部拍摄卷" /></RouterLink>
+        <RouterLink to="/albums"><StatCard label="数码相册" :value="stats.digitalAlbumCount" hint="用户创建的相册" /></RouterLink>
         <StatCard label="已归档照片" :value="stats.archivedPhotoCount" hint="胶片与数码照片记录" />
       </div>
 
@@ -77,7 +51,7 @@ onMounted(fetchDashboard)
             <span>胶卷拍摄进度</span>
             <strong>{{ stats.shotFilmCount }} / {{ stats.filmCount }} 种</strong>
           </div>
-          <b>{{ filmProgress }}%</b>
+          <RouterLink to="/films">胶卷型号　{{ filmProgress }}% ›</RouterLink>
         </div>
         <div class="progress-track" role="progressbar" :aria-valuenow="filmProgress" aria-valuemin="0" aria-valuemax="100">
           <span :style="{ width: `${filmProgress}%` }"></span>
@@ -94,7 +68,7 @@ onMounted(fetchDashboard)
           <RouterLink to="/cameras">管理器材</RouterLink>
         </div>
         <div v-if="stats.cameras.length" class="camera-list">
-          <RouterLink v-for="camera in stats.cameras" :key="camera.id" to="/cameras" class="camera-list-item">
+          <RouterLink v-for="camera in stats.cameras" :key="camera.id" :to="{name: 'cameras', query: {camera: camera.id}}" class="camera-list-item">
             <div>
               <strong>{{ camera.brand }} {{ camera.model }}</strong>
               <span>{{ camera.cameraType === 'digital' ? (camera.sensorFormat || '未记录 CMOS 规格') : `${camera.format || '135'} 画幅` }}</span>
@@ -102,7 +76,7 @@ onMounted(fetchDashboard)
             <small>{{ camera.status === 'active' ? '在用' : '闲置' }}</small>
           </RouterLink>
         </div>
-        <div v-else class="empty-state">还没有相机机身，前往 Equipment 添加第一台设备。</div>
+        <div v-else class="empty-state">还没有相机机身，前往器材页添加第一台设备。</div>
       </section>
     </template>
   </section>
@@ -115,64 +89,14 @@ onMounted(fetchDashboard)
   gap: 24px;
 }
 
-.feature-grid,
 .stats-grid {
   display: grid;
   gap: 14px;
 }
 
-.feature-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .stats-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-
-.feature-card {
-  position: relative;
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  overflow: hidden;
-  border: 1px solid #2b3441;
-  border-radius: 14px;
-  padding: 20px;
-  color: #f8fafc;
-  text-decoration: none;
-  transition: transform 0.18s ease, border-color 0.18s ease;
-}
-
-.feature-card::before {
-  content: '';
-  position: absolute;
-  width: 150px;
-  height: 150px;
-  top: -55px;
-  right: -30px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.feature-card:hover {
-  transform: translateY(-3px);
-  border-color: #657084;
-}
-
-.cameras-feature { background: linear-gradient(145deg, #293346, #171c25); }
-.films-feature { background: linear-gradient(145deg, #3b3125, #1b1917); }
-.rolls-feature { background: linear-gradient(145deg, #2b3840, #171d21); }
-.albums-feature { background: linear-gradient(145deg, #292842, #171721); }
-
-.feature-card span,
-.feature-card small {
-  color: #b7c0cd;
-}
-
-.feature-card span { font-size: 12px; }
-.feature-card strong { margin: 6px 0 12px; font-size: 26px; }
-.feature-card small { font-size: 13px; }
 
 .dashboard-panel {
   border: 1px solid #27303c;
@@ -224,7 +148,7 @@ onMounted(fetchDashboard)
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #8092a8, #d8e0e8);
+  background: var(--accent);
 }
 
 .progress-panel p { margin: 10px 0 0; }
@@ -256,8 +180,6 @@ onMounted(fetchDashboard)
 .empty-state { margin-top: 16px; color: #8f9bad; font-size: 13px; }
 
 @media (max-width: 900px) {
-  .feature-grid { grid-template-columns: 1fr; }
-  .feature-card { min-height: 140px; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

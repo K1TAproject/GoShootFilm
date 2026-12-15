@@ -45,7 +45,7 @@ defineEmits<{
   padding: 7px 14px;
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--app-surface);
   color: #93a4bd;
   font-size: 14px;
   font-weight: 600;
@@ -57,7 +57,7 @@ defineEmits<{
 
 .back-button:hover {
   border-color: rgba(139, 123, 255, 0.5);
-  background: rgba(139, 123, 255, 0.1);
+  background: var(--selection);
   color: #f8fafc;
 }
 
@@ -75,7 +75,7 @@ h1 {
 
 p {
   margin: 8px 0 0;
-  color: #8f9bad;
+  color: var(--app-text-muted);
   font-size: 14px;
 }
 

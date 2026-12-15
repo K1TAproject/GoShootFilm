@@ -42,7 +42,7 @@ import com.k1taproject.goshootfilm.data.SyncPhase
 import com.k1taproject.goshootfilm.ui.GsfCyan
 import com.k1taproject.goshootfilm.ui.GsfDanger
 import com.k1taproject.goshootfilm.ui.GsfMuted
-import com.k1taproject.goshootfilm.ui.GsfPurple
+import com.k1taproject.goshootfilm.ui.GsfAmber
 import com.k1taproject.goshootfilm.ui.GsfText
 import com.k1taproject.goshootfilm.ui.components.GsfCard
 import com.k1taproject.goshootfilm.ui.components.InfoLine
@@ -81,7 +81,7 @@ fun SettingsScreen(vm: GsfViewModel, onBack: () -> Unit, onPair: () -> Unit) {
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         TextButton(onClick = onBack) { Text("返回", color = GsfMuted) }
-        ScreenHeader("Settings", "GSFMobile 设置")
+        ScreenHeader("设置")
         Spacer(Modifier.height(14.dp))
 
         SectionLabel("服务器")
